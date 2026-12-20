@@ -30,12 +30,17 @@ if (Test-Path $uninstallScript) {
     $removeLink.Save()
 }
 
+$startup = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup"
+$startupShortcut = Join-Path $startup "Mozg.lnk"
 if (-not $NoAutoStart) {
-    $startup = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup"
-    $auto = $ws.CreateShortcut((Join-Path $startup "Mozg.lnk"))
+    New-Item -ItemType Directory -Path $startup -Force | Out-Null
+    $auto = $ws.CreateShortcut($startupShortcut)
     $auto.TargetPath = $exe
     $auto.WorkingDirectory = $installRoot
     $auto.Save()
+}
+elseif (Test-Path $startupShortcut) {
+    Remove-Item $startupShortcut -Force
 }
 
 Write-Host "Mozg установлен: $exe"

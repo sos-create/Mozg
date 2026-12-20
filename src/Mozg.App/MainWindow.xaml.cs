@@ -142,6 +142,11 @@ public partial class MainWindow : Window
             BrainStatusText.Text = "Локальный мозг работает";
             StatusText.Text = "Мозг загружен. Теперь можно давать задачи обычным языком.";
             ResultText.Text = "Локальная мультимодальная модель установлена и запущена. Mozg анализирует снимки экрана и выбирает следующие действия.";
+            if (_settings.ContinuousListeningEnabled)
+            {
+                ListenContinuouslyCheckBox.IsChecked = true;
+                BeginContinuousListening();
+            }
         }
         catch (Exception ex)
         {
@@ -162,6 +167,8 @@ public partial class MainWindow : Window
         }
 
         ListenContinuouslyCheckBox.IsChecked = false;
+        _settings = _settings with { ContinuousListeningEnabled = false };
+        await _settingsStore.SaveAsync(_settings);
         _voiceOperation?.Cancel();
         _voiceOperation?.Dispose();
         _voiceOperation = new CancellationTokenSource();
