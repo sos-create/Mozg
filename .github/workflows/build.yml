@@ -2,7 +2,7 @@ name: Build Mozg
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/local-multimodal-brain ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -14,13 +14,39 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Checkout
+      - name: Checkout Mozg
         uses: actions/checkout@v4
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Build
+      - name: Checkout llama.cpp engine
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp.git external/llama.cpp
+          git -C external/llama.cpp rev-parse HEAD
+      - name: Configure native inference engine
+        shell: pwsh
+        run: cmake -S external/llama.cpp -B external/llama.cpp/build -A x64 -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_CURL=OFF -DLLAMA_SUBPROCESS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+      - name: Build llama-server
+        shell: pwsh
+        run: |
+          cmake --build external/llama.cpp/build --config Release --target llama-server --parallel
+          if ($LASTEXITCODE -ne 0) { throw "llama-server build failed" }
+          & external/llama.cpp/build/bin/llama-server.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "llama-server smoke test failed" }
+      - name: Stage native inference engine
+        shell: pwsh
+        run: |
+          $source = Join-Path $PWD "external/llama.cpp/build/bin"
+          $target = Join-Path $PWD "artifacts/native/LlamaRuntime"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item (Join-Path $source "llama-server.exe") $target -Force
+          Get-ChildItem $source -Filter "*.dll" -File | Copy-Item -Destination $target -Force
+          if (-not (Test-Path (Join-Path $target "llama-server.exe"))) { throw "llama-server.exe missing from staged runtime" }
+          Write-Host "Native runtime files:"
+          Get-ChildItem $target | Select-Object Name, Length
+      - name: Build Mozg
         run: dotnet build src/Mozg.App/Mozg.App.csproj -c Release
       - name: Publish self-contained Windows x64
         shell: pwsh
