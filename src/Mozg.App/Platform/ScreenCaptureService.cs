@@ -5,13 +5,15 @@ using System.Windows.Forms;
 
 namespace Mozg.Platform;
 
-public sealed record ScreenCaptureResult(string FilePath, int Width, int Height, DateTimeOffset CapturedAt);
+public sealed record ScreenCaptureResult(string FilePath, int Width, int Height, int Left, int Top, DateTimeOffset CapturedAt);
 
 public sealed class ScreenCaptureService
 {
+    public Rectangle GetVirtualScreenBounds() => SystemInformation.VirtualScreen;
+
     public ScreenCaptureResult Capture()
     {
-        var bounds = SystemInformation.VirtualScreen;
+        var bounds = GetVirtualScreenBounds();
         if (bounds.Width <= 0 || bounds.Height <= 0)
             throw new InvalidOperationException("Windows вернула некорректный размер виртуального экрана.");
 
@@ -20,6 +22,20 @@ public sealed class ScreenCaptureService
         using (var graphics = Graphics.FromImage(bitmap))
             graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
         bitmap.Save(path, ImageFormat.Png);
-        return new ScreenCaptureResult(path, bounds.Width, bounds.Height, DateTimeOffset.Now);
+
+        // Keep a small rolling window so an active inference request is not racing
+        // a UI refresh that removes the screenshot it is currently reading.
+        var oldFrames = Directory.EnumerateFiles(AppPaths.Screenshots, "screen-*.png")
+            .Where(file => !string.Equals(file, path, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(File.GetCreationTimeUtc)
+            .Skip(10);
+        foreach (var oldFrame in oldFrames)
+        {
+            try { File.Delete(oldFrame); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        return new ScreenCaptureResult(path, bounds.Width, bounds.Height, bounds.Left, bounds.Top, DateTimeOffset.Now);
     }
 }

@@ -1,10 +1,10 @@
-param([string]$Source = $PSScriptRoot, [switch]$AutoStart)
+param([string]$Source = $PSScriptRoot, [switch]$NoAutoStart)
 $ErrorActionPreference = "Stop"
 $installRoot = Join-Path $env:LOCALAPPDATA "Programs/Mozg"
 $exe = Join-Path $installRoot "Mozg.exe"
 $startMenu = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs"
 $shortcutPath = Join-Path $startMenu "Mozg.lnk"
-$uninstallShortcutPath = Join-Path $startMenu "Удалить Mozg.lnk"
+$uninstallShortcutPath = Join-Path $startMenu "Mozg Remove.lnk"
 
 if (-not (Test-Path (Join-Path $Source "Mozg.exe"))) {
     throw "Не найден Mozg.exe в '$Source'. Укажи папку публикации или распакуй ZIP и запусти Install-Mozg.ps1."
@@ -30,12 +30,17 @@ if (Test-Path $uninstallScript) {
     $removeLink.Save()
 }
 
-if ($AutoStart) {
-    $startup = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup"
-    $auto = $ws.CreateShortcut((Join-Path $startup "Mozg.lnk"))
+$startup = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup"
+$startupShortcut = Join-Path $startup "Mozg.lnk"
+if (-not $NoAutoStart) {
+    New-Item -ItemType Directory -Path $startup -Force | Out-Null
+    $auto = $ws.CreateShortcut($startupShortcut)
     $auto.TargetPath = $exe
     $auto.WorkingDirectory = $installRoot
     $auto.Save()
+}
+elseif (Test-Path $startupShortcut) {
+    Remove-Item $startupShortcut -Force
 }
 
 Write-Host "Mozg установлен: $exe"

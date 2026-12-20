@@ -55,6 +55,100 @@ public sealed class UiAutomationService
         return results;
     }
 
+
+    private static string? FindSensitiveContext(AutomationElement element)
+    {
+        string[] sensitiveWords =
+        [
+            "удалить", "удаление", "delete", "remove", "оплатить", "оплата", "pay", "payment",
+            "купить", "покупка", "buy", "purchase", "checkout", "заказать", "order",
+            "отправить", "отправка", "send", "publish", "опубликовать", "публикация",
+            "transfer", "перевести деньги", "перевод средств", "подтвердить оплату"
+        ];
+
+        var current = element;
+        for (var depth = 0; current is not null && depth < 6; depth++)
+        {
+            try
+            {
+                var name = current.Current.Name ?? "";
+                foreach (var word in sensitiveWords)
+                {
+                    if (name.Contains(word, StringComparison.OrdinalIgnoreCase))
+                        return name;
+                }
+
+                current = TreeWalker.ControlViewWalker.GetParent(current);
+            }
+            catch (ElementNotAvailableException)
+            {
+                break;
+            }
+            catch (InvalidOperationException)
+            {
+                break;
+            }
+        }
+
+        return null;
+    }
+
+    public bool IsSensitiveElementAtPoint(int x, int y, out string context)
+    {
+        context = "";
+        try
+        {
+            var element = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+            var sensitive = FindSensitiveContext(element);
+            if (string.IsNullOrWhiteSpace(sensitive))
+                return false;
+
+            context = sensitive;
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    public bool IsFocusedElementSensitive(out string context)
+    {
+        context = "";
+        try
+        {
+            var element = AutomationElement.FocusedElement;
+            if (element is null)
+                return false;
+
+            var sensitive = FindSensitiveContext(element);
+            if (string.IsNullOrWhiteSpace(sensitive))
+                return false;
+
+            context = sensitive;
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    public bool IsFocusedPasswordField(out string name)
+    {
+        name = "";
+        try
+        {
+            var element = AutomationElement.FocusedElement;
+            if (element is null || !element.Current.IsPassword)
+                return false;
+
+            name = element.Current.Name ?? "поле пароля";
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
     public bool TryInvokeByName(string name, DesktopInputService input, out string message)
     {
         message = "";
@@ -74,6 +168,14 @@ public sealed class UiAutomationService
                 message = $"Элемент «{name}» не найден через Windows UI Automation.";
                 return false;
             }
+
+            var sensitiveContext = FindSensitiveContext(element);
+            if (!string.IsNullOrWhiteSpace(sensitiveContext))
+            {
+                message = $"Нажатие заблокировано: элемент или его окно относится к потенциально необратимому действию («{sensitiveContext}»). Выполни это действие вручную после проверки.";
+                return false;
+            }
+
             if (!element.Current.IsEnabled)
             {
                 message = $"Элемент «{name}» найден, но отключён.";

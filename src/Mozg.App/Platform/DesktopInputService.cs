@@ -48,6 +48,46 @@ public sealed class DesktopInputService
         }
     }
 
+    public void MoveMouseRelative(int deltaX, int deltaY)
+    {
+        var dx = Math.Clamp(deltaX, -1000, 1000);
+        var dy = Math.Clamp(deltaY, -1000, 1000);
+        if (dx == 0 && dy == 0) return;
+
+        var input = new NativeMethods.INPUT
+        {
+            type = NativeMethods.INPUT_MOUSE,
+            U = new NativeMethods.InputUnion
+            {
+                mi = new NativeMethods.MOUSEINPUT { dx = dx, dy = dy, dwFlags = NativeMethods.MOUSEEVENTF_MOVE }
+            }
+        };
+        Send(new[] { input });
+    }
+
+    public async Task HoldKeyComboAsync(string combo, int durationMilliseconds, CancellationToken cancellationToken = default)
+    {
+        var names = combo.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (names.Length == 0 || names.Length > 4)
+            throw new ArgumentException("Укажи комбинацию из 1–4 клавиш.");
+
+        var keys = names.Select(ParseKey).ToArray();
+        if (keys.Any(key => key is Keys.LWin or Keys.RWin or Keys.Delete or Keys.Escape or Keys.Menu))
+            throw new ArgumentException("Эта клавиша запрещена в режиме удержания.");
+
+        var down = keys.Select(key => KeyInput((ushort)key, keyUp: false)).ToArray();
+        var up = keys.Reverse().Select(key => KeyInput((ushort)key, keyUp: true)).ToArray();
+        Send(down);
+        try
+        {
+            await Task.Delay(Math.Clamp(durationMilliseconds, 100, 1800), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Send(up);
+        }
+    }
+
     public void Scroll(int notches)
     {
         var bounded = Math.Clamp(notches, -20, 20);
