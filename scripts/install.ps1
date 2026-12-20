@@ -50,6 +50,11 @@ if ([string]::IsNullOrWhiteSpace($DestinationRoot)) {
 }
 
 $installRoot = [IO.Path]::GetFullPath($DestinationRoot)
+$requestedRoot = [IO.Path]::GetPathRoot($installRoot)
+if ($installRoot.TrimEnd('\') -eq $requestedRoot.TrimEnd('\')) {
+    # When a drive root is supplied explicitly, place all installed files in one folder.
+    $installRoot = Join-Path $installRoot "Mozg"
+}
 $systemRoot = [IO.Path]::GetPathRoot($env:SystemDrive)
 if ($installRoot.StartsWith($systemRoot, [StringComparison]::OrdinalIgnoreCase)) {
     throw "Установка на системный диск запрещена. Укажи внешний накопитель."
@@ -86,6 +91,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Uninstall-Mozg.ps1
 
 Write-Host "Mozg установлен на внешний накопитель: $installRoot"
 Write-Host "Все файлы приложения, модели, память, журналы и снимки экрана находятся на этом накопителе."
-Write-Host "Запуск: $startLauncher"
+Write-Host "Программа и все изменяемые данные размещены внутри одной папки: $installRoot"
+Write-Host "Запуск вручную: $startLauncher"
 Write-Host "Удаление: $removeLauncher"
-Write-Host "На системном диске не создаются ярлыки, службы или файлы автозапуска."
+Write-Host "Установщик не запускает Mozg и не создаёт автозапуск Windows. Приложение включается только кнопкой в его окне."

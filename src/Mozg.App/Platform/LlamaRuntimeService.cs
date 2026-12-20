@@ -24,6 +24,7 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
 
     public Uri ApiBaseUri => new($"http://127.0.0.1:{_port}/");
     public bool IsProcessRunning => _process is { HasExited: false };
+    public event Action<string, bool>? LogMessage;
     public string RuntimePath => Path.Combine(AppContext.BaseDirectory, "LlamaRuntime", "llama-server.exe");
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -124,11 +125,19 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         _process.ErrorDataReceived += (_, e) =>
         {
-            if (!string.IsNullOrWhiteSpace(e.Data)) WriteRuntimeLog(e.Data);
+            if (!string.IsNullOrWhiteSpace(e.Data))
+            {
+                WriteRuntimeLog("stderr: " + e.Data);
+                LogMessage?.Invoke(e.Data, true);
+            }
         };
         _process.OutputDataReceived += (_, e) =>
         {
-            if (!string.IsNullOrWhiteSpace(e.Data)) WriteRuntimeLog(e.Data);
+            if (!string.IsNullOrWhiteSpace(e.Data))
+            {
+                WriteRuntimeLog(e.Data);
+                LogMessage?.Invoke(e.Data, false);
+            }
         };
 
         if (!_process.Start())
@@ -217,6 +226,13 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         }
         catch (HttpRequestException) { return false; }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        await _startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { StopProcess(); }
+        finally { _startGate.Release(); }
     }
 
     public async ValueTask DisposeAsync()

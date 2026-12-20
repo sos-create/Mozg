@@ -1,89 +1,347 @@
 <Window x:Class="Mozg.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Mozg" Height="820" Width="1280" MinHeight="650" MinWidth="980"
-        Background="#FF111720" Foreground="#FFE8EDF5" WindowStartupLocation="CenterScreen">
-    <Grid Margin="18">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <DockPanel Grid.Row="0" Margin="0,0,0,14">
-            <StackPanel>
-                <TextBlock Text="MOZG" FontSize="26" FontWeight="Bold" Foreground="#FF76A8FF"/>
-                <TextBlock Text="Локальное управление компьютером" FontSize="12" Foreground="#FF9AA8BA"/>
+        Title="MOZG // DESKTOP INTELLIGENCE" Height="860" Width="1400"
+        MinHeight="760" MinWidth="1120" WindowStartupLocation="CenterScreen"
+        Background="#FF07111E" Foreground="#FFEAF2FF">
+    <Window.Resources>
+        <LinearGradientBrush x:Key="WindowGradient" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FF081321" Offset="0"/>
+            <GradientStop Color="#FF0B1B2C" Offset="0.52"/>
+            <GradientStop Color="#FF10172B" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardGradient" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#EE17283A" Offset="0"/>
+            <GradientStop Color="#E9101D2D" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="AccentGradient" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FF50C8FF" Offset="0"/>
+            <GradientStop Color="#FF3978FF" Offset="1"/>
+        </LinearGradientBrush>
+        <DrawingBrush x:Key="MicroTexture" TileMode="Tile"
+                      Viewport="0,0,48,48" ViewportUnits="Absolute"
+                      Viewbox="0,0,48,48" ViewboxUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#18FFFFFF" Geometry="M 2,2 L 3.2,2 L 3.2,3.2 L 2,3.2 Z"/>
+                    <GeometryDrawing Brush="#1159B8FF" Geometry="M 25,25 L 27,25 L 27,27 L 25,27 Z"/>
+                    <GeometryDrawing Brush="#0DFFFFFF" Geometry="M 0,0 L 48,0 L 48,0.6 L 0,0.6 Z"/>
+                    <GeometryDrawing Brush="#0AFFFFFF" Geometry="M 0,0 L 0.6,0 L 0.6,48 L 0,48 Z"/>
+                </DrawingGroup>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+        <Style x:Key="BaseButton" TargetType="Button">
+            <Setter Property="Foreground" Value="#FFF3F8FF"/>
+            <Setter Property="Background" Value="#FF203247"/>
+            <Setter Property="BorderBrush" Value="#FF334B66"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,11"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.84"/>
+                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#FF6DBEFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.68"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.38"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="{StaticResource AccentGradient}"/>
+            <Setter Property="BorderBrush" Value="#FF65C8FF"/>
+            <Setter Property="Foreground" Value="#FF041321"/>
+        </Style>
+        <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="#FF3A2635"/>
+            <Setter Property="BorderBrush" Value="#FF8D5267"/>
+            <Setter Property="Foreground" Value="#FFFFDCE6"/>
+        </Style>
+        <Style x:Key="TextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#CC081522"/>
+            <Setter Property="Foreground" Value="#FFEAF2FF"/>
+            <Setter Property="BorderBrush" Value="#FF35506A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CaretBrush" Value="#FF6ED1FF"/>
+            <Setter Property="Padding" Value="12"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+    </Window.Resources>
 
-            </StackPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <CheckBox x:Name="CameraEnabledCheckBox" Content="Камера" IsChecked="False" Click="CameraToggle_Click" Margin="10,0" VerticalAlignment="Center"/>
-                <Button x:Name="InstallBrainButton" Content="Загрузить мозг" Click="InstallBrain_Click" Padding="16,9" Margin="4" Background="#FF356FD1" Foreground="White" BorderThickness="0"/>
-                <Button Content="Обновить экран" Click="Refresh_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
-                <Button Content="Список окон" Click="Windows_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
-                <Button Content="Стоп" Click="Stop_Click" Padding="16,9" Margin="4" Background="#FF633B42" Foreground="White" BorderThickness="0"/>
-            </StackPanel>
-        </DockPanel>
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.25*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="0.9*"/>
-            </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="#FF1A222D" CornerRadius="12" Padding="12">
-                <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <DockPanel Margin="2,0,2,10">
-                        <TextBlock Text="Изображение рабочего стола" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="ScreenMeta" DockPanel.Dock="Right" Foreground="#FF9AA8BA" FontSize="11"/>
-                    </DockPanel>
-                    <Border Grid.Row="1" Background="#FF0B1017" CornerRadius="8" ClipToBounds="True">
-                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                            <Image x:Name="ScreenImage" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </ScrollViewer>
+    <Grid Background="{StaticResource WindowGradient}">
+        <Rectangle Fill="{StaticResource MicroTexture}" Opacity="0.48"/>
+        <Ellipse Width="540" Height="540" HorizontalAlignment="Left" VerticalAlignment="Top"
+                 Margin="-220,-270,0,0" Fill="#153D9FEA" IsHitTestVisible="False"/>
+        <Ellipse Width="460" Height="460" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                 Margin="0,0,-180,-220" Fill="#192A68E8" IsHitTestVisible="False"/>
+        <Grid Margin="28">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="16"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="46" Height="46" CornerRadius="14" Background="{StaticResource AccentGradient}"
+                            BorderBrush="#FF80D6FF" BorderThickness="1">
+                        <TextBlock Text="M" FontSize="26" FontWeight="Bold" Foreground="#FF041321"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <TextBlock Grid.Row="2" x:Name="ScreenDescription" Text="Нажми «Обновить экран», чтобы получить снимок и список элементов интерфейса."
-                               Foreground="#FF9AA8BA" FontSize="11" Margin="2,9,2,0" TextWrapping="Wrap"/>
-                </Grid>
-            </Border>
-            <Border Grid.Column="2" Background="#FF1A222D" CornerRadius="12" Padding="14">
-                <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <TextBlock Text="Команда" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                    <TextBox x:Name="CommandBox" Grid.Row="1" MinHeight="84" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                             FontSize="14" Padding="10" Background="#FF0F151D" Foreground="#FFE8EDF5" BorderBrush="#FF3A485B" KeyDown="CommandBox_KeyDown"/>
-                    <StackPanel Grid.Row="2" Margin="0,12,0,12">
-                        <Button Content="Выполнить команду" Click="Execute_Click" Padding="12,11" Background="#FF356FD1" Foreground="White" BorderThickness="0" FontWeight="SemiBold"/>
-                        <Button x:Name="ResumeTaskButton" Visibility="Collapsed" Content="Продолжить задачу" Click="ResumeTask_Click"
-                                Padding="10,9" Margin="0,8,0,0" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
-                        <Grid Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="Говорить (8 секунд)" Click="Microphone_Click" Padding="10,9" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
-                            <Button Grid.Column="2" Content="Озвучить ответ" Click="Speak_Click" Padding="10,9" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
-                        </Grid>
-                        <CheckBox x:Name="ListenContinuouslyCheckBox" Content="Постоянно слушать (начинай фразу со слова «Мозг»)" IsChecked="False"
-                                  Click="ContinuousListening_Click" Foreground="#FFB5C0CF" Margin="2,10,2,0"/>
-                        <TextBlock Text="Поддерживаемые команды" FontWeight="SemiBold" Margin="0,16,0,7"/>
-                        <TextBlock Foreground="#FFB5C0CF" TextWrapping="Wrap" FontSize="12">• открой блокнот / калькулятор / проводник
-                            <LineBreak/>• напечатай Привет!
-                            <LineBreak/>• нажми ctrl+l
-                            <LineBreak/>• перемести курсор 500 300
-                            <LineBreak/>• кликни 500 300
-                            <LineBreak/>• нажми элемент Сохранить
-                            <LineBreak/>• найди в интернете погода в Амстердаме
-                            <LineBreak/>• покажи элементы / покажи окна
-                            <LineBreak/>• прокрути вниз
-                        </TextBlock>
+                    <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="MOZG" FontSize="27" FontWeight="Bold" Foreground="#FFF1F7FF"
+                                   CharacterSpacing="180"/>
+                        <TextBlock Text="LOCAL DESKTOP INTELLIGENCE  /  PRIVATE SYSTEM"
+                                   FontSize="10" Foreground="#FF7F9DBA" Margin="1,2,0,0"/>
                     </StackPanel>
-                    <TextBlock Grid.Row="3" Text="Результат" FontWeight="SemiBold" Margin="0,0,0,7"/>
-                    <Border Grid.Row="4" Background="#FF0F151D" CornerRadius="8" Padding="10" MinHeight="110">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <TextBlock x:Name="ResultText" Text="Mozg готов. Команды выполняются локально на этом компьютере." TextWrapping="Wrap" Foreground="#FFCBD5E2"/>
-                        </ScrollViewer>
+                </StackPanel>
+                <Border Grid.Column="1" CornerRadius="12" BorderBrush="#FF28445D" BorderThickness="1"
+                        Background="#AA0E1B2A" Padding="16,10" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="8" Height="8" Fill="#FF71859A" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="StatusText" Text="ОЖИДАНИЕ ЗАПУСКА"
+                                   Foreground="#FFAFC2D6" FontSize="10" FontWeight="SemiBold"
+                                   Margin="9,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="318"/>
+                </Grid.ColumnDefinitions>
+
+                <Grid Grid.Column="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="1.15*"/>
+                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="0.85*"/>
+                        <RowDefinition Height="12"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" CornerRadius="18" Background="{StaticResource CardGradient}"
+                            BorderBrush="#FF29445E" BorderThickness="1" Padding="20">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="ОТВЕТ MOZG" FontSize="11" FontWeight="Bold"
+                                               Foreground="#FF77CFFF" CharacterSpacing="100"/>
+                                    <TextBlock Text="Текущий диалог и результат последнего действия"
+                                               FontSize="11" Foreground="#FF7893AE" Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <Border DockPanel.Dock="Right" CornerRadius="8" Background="#1E63B7E9"
+                                        Padding="9,5" VerticalAlignment="Top">
+                                    <TextBlock Text="LOCAL / TEXT" Foreground="#FF9BDFFF" FontSize="9"
+                                               FontWeight="Bold"/>
+                                </Border>
+                            </DockPanel>
+                            <Border Grid.Row="1" Background="#72071320" CornerRadius="12"
+                                    BorderBrush="#202F536C" BorderThickness="1" Padding="16">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <TextBlock x:Name="ResultText"
+                                               Text="Окно готово. Нажми «Включить приложение», чтобы запустить локальную модель и прослушивание микрофона."
+                                               TextWrapping="Wrap" Foreground="#FFE0EAF6" FontSize="14"
+                                               LineHeight="22"/>
+                                </ScrollViewer>
+                            </Border>
+                            <TextBlock Grid.Row="2" Text="Ответы отображаются здесь. Mozg не использует динамики."
+                                       FontSize="10" Foreground="#FF728BA4" Margin="2,12,0,0"/>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" CornerRadius="18" Background="{StaticResource CardGradient}"
+                            BorderBrush="#FF29445E" BorderThickness="1" Padding="18">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="ЖУРНАЛ СОБЫТИЙ" FontSize="11" FontWeight="Bold"
+                                               Foreground="#FF77CFFF" CharacterSpacing="90"/>
+                                    <TextBlock Text="Ошибки, распознавание речи и системные сообщения"
+                                               FontSize="10" Foreground="#FF7893AE" Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <Border DockPanel.Dock="Right" Background="#1AFFFFFF" CornerRadius="7"
+                                        Padding="8,4" VerticalAlignment="Top">
+                                    <TextBlock Text="LIVE LOG" FontSize="9" Foreground="#FF93AFC9"/>
+                                </Border>
+                            </DockPanel>
+                            <Border Grid.Row="1" CornerRadius="10" Background="#A907111D"
+                                    BorderBrush="#20314A61" BorderThickness="1" Padding="10">
+                                <ScrollViewer x:Name="ActivityLogScroll" VerticalScrollBarVisibility="Auto">
+                                    <TextBox x:Name="ActivityLogText" Style="{StaticResource TextBoxStyle}"
+                                             Background="Transparent" BorderThickness="0" Padding="2"
+                                             FontFamily="Consolas" FontSize="11" IsReadOnly="True"
+                                             AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Disabled"/>
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="4" CornerRadius="16" Background="#E9152638"
+                            BorderBrush="#FF29445E" BorderThickness="1" Padding="14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="КОМАНДА" FontSize="10" FontWeight="Bold"
+                                           Foreground="#FF77CFFF" CharacterSpacing="90" Margin="1,0,0,6"/>
+                                <TextBox x:Name="CommandBox" Style="{StaticResource TextBoxStyle}"
+                                         MinHeight="42" MaxHeight="90" AcceptsReturn="True"
+                                         TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                         KeyDown="CommandBox_KeyDown"/>
+                            </StackPanel>
+                            <Button Grid.Column="2" Content="ОТПРАВИТЬ" Style="{StaticResource PrimaryButton}"
+                                    MinWidth="116" VerticalAlignment="Bottom" Click="Execute_Click"/>
+                        </Grid>
                     </Border>
                 </Grid>
-            </Border>
+
+                <Border Grid.Column="2" CornerRadius="18" Background="{StaticResource CardGradient}"
+                        BorderBrush="#FF29445E" BorderThickness="1" Padding="18">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="ПАНЕЛЬ УПРАВЛЕНИЯ" FontSize="11" FontWeight="Bold"
+                                       Foreground="#FF77CFFF" CharacterSpacing="80"/>
+                            <TextBlock Text="Состояние и питание агента" FontSize="10"
+                                       Foreground="#FF7893AE" Margin="0,4,0,0"/>
+                        </StackPanel>
+
+                        <Border Grid.Row="1" Margin="0,16,0,12" CornerRadius="12"
+                                Background="#A7081523" BorderBrush="#FF29445E" BorderThickness="1"
+                                Padding="13">
+                            <StackPanel>
+                                <TextBlock Text="ТЕКУЩИЙ СТАТУС" FontSize="9" Foreground="#FF718DA9"
+                                           FontWeight="Bold" CharacterSpacing="80"/>
+                                <TextBlock x:Name="AppStateText" Text="ПРИЛОЖЕНИЕ ВЫКЛЮЧЕНО"
+                                           Foreground="#FFB6C7D9" FontSize="13" FontWeight="Bold"
+                                           Margin="0,8,0,3" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="BrainStatusText" Text="Модель ещё не загружена"
+                                           Foreground="#FF809CB6" FontSize="10" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Button x:Name="StartApplicationButton" Grid.Row="2"
+                                Content="ВКЛЮЧИТЬ ПРИЛОЖЕНИЕ" Style="{StaticResource PrimaryButton}"
+                                Height="48" Click="StartApplication_Click"/>
+                        <Button x:Name="StopApplicationButton" Grid.Row="3" Margin="0,9,0,0"
+                                Content="ВЫКЛЮЧИТЬ ПРИЛОЖЕНИЕ" Style="{StaticResource DangerButton}"
+                                Height="44" IsEnabled="False" Click="StopApplication_Click"/>
+
+                        <Border Grid.Row="4" Margin="0,16,0,0" CornerRadius="10"
+                                Background="#5B10243A" BorderBrush="#FF29445E"
+                                BorderThickness="1" Padding="12">
+                            <StackPanel>
+                                <TextBlock Text="МИКРОФОН" FontSize="9" Foreground="#FF718DA9"
+                                           FontWeight="Bold" CharacterSpacing="80"/>
+                                <TextBlock x:Name="MicrophoneStatusText" Text="Не используется"
+                                           Foreground="#FFB8C9DA" FontSize="11" Margin="0,5,0,0"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock Text="При включённом приложении Mozg слушает речь и определяет по смыслу, обращаются ли к нему. Слово «Мозг» не обязательно."
+                                           Foreground="#FF7F98B2" FontSize="10" TextWrapping="Wrap"
+                                           Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel Grid.Row="5" Margin="0,12,0,8">
+                            <CheckBox x:Name="CameraEnabledCheckBox" Content="Использовать веб-камеру"
+                                      IsChecked="False" Click="CameraToggle_Click"
+                                      Foreground="#FFB8C9DA" FontSize="11"/>
+                            <Button x:Name="ResumeTaskButton" Visibility="Collapsed"
+                                    Content="Продолжить задачу" Click="ResumeTask_Click"
+                                    Style="{StaticResource BaseButton}" Margin="0,10,0,0"/>
+                            <Button Content="Обновить снимок экрана" Click="Refresh_Click"
+                                    Style="{StaticResource BaseButton}" Margin="0,8,0,0"/>
+                            <Button Content="Показать открытые окна" Click="Windows_Click"
+                                    Style="{StaticResource BaseButton}" Margin="0,8,0,0"/>
+                        </StackPanel>
+
+                        <Border Grid.Row="6" CornerRadius="12" Background="#A707111D"
+                                BorderBrush="#20314A61" BorderThickness="1" Padding="10"
+                                ClipToBounds="True">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock Text="ЭКРАН" FontSize="9" FontWeight="Bold"
+                                               Foreground="#FF77CFFF" CharacterSpacing="90"/>
+                                    <TextBlock x:Name="ScreenMeta" DockPanel.Dock="Right"
+                                               Foreground="#FF7893AE" FontSize="9"/>
+                                </DockPanel>
+                                <Border Grid.Row="1" CornerRadius="8" Background="#FF050B12"
+                                        ClipToBounds="True">
+                                    <Image x:Name="ScreenImage" Stretch="Uniform"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Grid.Row="2" x:Name="ScreenDescription"
+                                           Text="Предпросмотр появится после включения."
+                                           Foreground="#FF7893AE" FontSize="9" TextWrapping="Wrap"
+                                           Margin="0,7,0,0"/>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Grid.Row="7" Text="VOICE OUTPUT: DISABLED  /  LOCAL PROCESSING"
+                                   Foreground="#FF607D98" FontSize="8" CharacterSpacing="35"
+                                   Margin="1,12,0,0" TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <DockPanel Grid.Row="4" LastChildFill="False">
+                <TextBlock Text="MOZG  /  ALL DATA STAYS IN THE SELECTED INSTALL FOLDER"
+                           Foreground="#FF5F7892" FontSize="9" VerticalAlignment="Center"/>
+                <TextBlock Text="WINDOWS 10 / 11" DockPanel.Dock="Right"
+                           Foreground="#FF5F7892" FontSize="9" VerticalAlignment="Center"/>
+            </DockPanel>
         </Grid>
-        <DockPanel Grid.Row="2" Margin="2,12,2,0">
-            <TextBlock x:Name="StatusText" Text="Готов" Foreground="#FF93A2B5" VerticalAlignment="Center"/>
-            <TextBlock x:Name="BrainStatusText" Text="Локальная модель не установлена" DockPanel.Dock="Right" Foreground="#FF667588" FontSize="11" VerticalAlignment="Center"/>
-        </DockPanel>
     </Grid>
 </Window>

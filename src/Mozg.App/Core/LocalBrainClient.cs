@@ -168,6 +168,86 @@ public sealed class LocalBrainClient
 
 
 
+    public async Task<(bool IsAddressed, string Command)> ClassifyAddressedSpeechAsync(
+        string recognizedSpeech,
+        IReadOnlyList<MemoryEntry> recentMemory,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(recognizedSpeech))
+            return (false, string.Empty);
+
+        if (!await _runtime.IsHealthyAsync(cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("Локальная модель Mozg не запущена для анализа речи.");
+
+        const string systemPrompt = """
+Ты определяешь, обращается ли человек именно к локальному помощнику Mozg.
+Не требуй ключевое слово «Мозг» или «Mozg». Определи намерение по смыслу сказанного и истории недавнего диалога.
+Считай обращением:
+- просьбу, вопрос или команду, явно адресованную помощнику;
+- продолжение предыдущего разговора с помощником;
+- короткий ответ на вопрос помощника (например, «да», «нет», «сделай так», «второй вариант»), когда контекст ясно показывает, что отвечают помощнику;
+- упоминание «ты», «тебе», «твой» в контексте продолжающегося диалога с помощником.
+Не считай обращением разговор по телефону, диалог с другим человеком, речь из фильма/видео, чтение текста вслух или фразу, произнесённую просто рядом с компьютером.
+Если намерение неясно — addressed=false. Не выдумывай команды.
+Верни только JSON: {"addressed":true,"command":"исходная фраза для помощника"}.
+Если обращение подтверждено, сохрани смысл и лексику пользователя; убери только явное обращение «Мозг»/«Mozg» в начале. Не дополняй и не расширяй команду.
+""";
+
+        var userPrompt = $"""
+Контекст недавнего общения:
+{FormatMemory(recentMemory)}
+
+Новая фраза, распознанная микрофоном:
+{recognizedSpeech}
+
+Обращаются ли этой фразой к Mozg? Верни addressed и command в JSON.
+""";
+
+        var request = new
+        {
+            model = "mozg-local",
+            temperature = 0,
+            top_p = 0.8,
+            max_tokens = 100,
+            stream = false,
+            response_format = new { type = "json_object" },
+            messages = new object[]
+            {
+                new { role = "system", content = systemPrompt },
+                new { role = "user", content = userPrompt }
+            }
+        };
+
+        using var response = await Http.PostAsJsonAsync(
+            new Uri(_runtime.ApiBaseUri, "v1/chat/completions"),
+            request,
+            cancellationToken).ConfigureAwait(false);
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"Ошибка контекстного распознавания обращения: HTTP {(int)response.StatusCode}: {Trim(responseBody, 800)}");
+
+        using var document = JsonDocument.Parse(responseBody);
+        var content = document.RootElement.GetProperty("choices")[0]
+            .GetProperty("message").GetProperty("content").GetString();
+        if (string.IsNullOrWhiteSpace(content))
+            return (false, string.Empty);
+
+        using var result = JsonDocument.Parse(ExtractJson(content));
+        var root = result.RootElement;
+        var isAddressed = root.TryGetProperty("addressed", out var addressedValue) &&
+                          addressedValue.ValueKind == JsonValueKind.True;
+        if (!isAddressed)
+            return (false, string.Empty);
+
+        var command = root.TryGetProperty("command", out var commandValue) &&
+                      commandValue.ValueKind == JsonValueKind.String
+            ? commandValue.GetString()?.Trim() ?? string.Empty
+            : string.Empty;
+
+        return (true, string.IsNullOrWhiteSpace(command) ? recognizedSpeech.Trim() : command);
+    }
+
     private static bool IsHighValueUiElement(UiElementInfo element)
     {
         var type = element.ControlType;
