@@ -209,14 +209,85 @@ public sealed class WebResearchService
 
     private static HttpClient CreateClient()
     {
-        var handler = new HttpClientHandler
+        var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+            ConnectCallback = ConnectToVerifiedPublicAddressAsync
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Mozg/0.3");
         client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("ru-RU,ru;q=0.9,en;q=0.8");
         return client;
+    }
+
+    private static async ValueTask<Stream> ConnectToVerifiedPublicAddressAsync(
+        SocketsHttpConnectionContext context,
+        CancellationToken cancellationToken)
+    {
+        var host = context.DnsEndPoint.Host;
+        if (IsPrivateOrLocalHost(host))
+            throw new HttpRequestException("Запрос к локальному или внутреннему адресу заблокирован.");
+
+        var addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
+        if (addresses.Length == 0 || addresses.Any(IsPrivateOrLocalAddress))
+            throw new HttpRequestException("DNS вернул локальный/частный адрес. Загрузка заблокирована для защиты сети.");
+
+        Exception? lastError = null;
+        foreach (var address in addresses.OrderBy(address =>
+                     address.AddressFamily == AddressFamily.InterNetworkV6 ? 0 : 1))
+        {
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await socket.ConnectAsync(
+                    new IPEndPoint(address, context.DnsEndPoint.Port),
+                    cancellationToken).ConfigureAwait(false);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+            {
+                socket.Dispose();
+                if (ex is OperationCanceledException) throw;
+                lastError = ex;
+            }
+        }
+
+        throw new HttpRequestException($"Не удалось подключиться к публичному адресу {host}.", lastError);
+    }
+
+    private static bool IsPrivateOrLocalAddress(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6)
+            address = address.MapToIPv4();
+
+        if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) ||
+            address.Equals(IPAddress.IPv6Any) || address.IsIPv6LinkLocal ||
+            address.IsIPv6Multicast || address.IsIPv6SiteLocal)
+            return true;
+
+        var bytes = address.GetAddressBytes();
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            return bytes[0] == 0 ||
+                   bytes[0] == 10 ||
+                   bytes[0] == 127 ||
+                   (bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127) ||
+                   (bytes[0] == 169 && bytes[1] == 254) ||
+                   (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+                   (bytes[0] == 192 && bytes[1] == 168) ||
+                   (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 0) ||
+                   (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 2) ||
+                   (bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19)) ||
+                   (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100) ||
+                   (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113) ||
+                   bytes[0] >= 224;
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+            return bytes[0] == 0xFC || bytes[0] == 0xFD || address.Equals(IPAddress.IPv6None);
+
+        return true;
     }
 }
