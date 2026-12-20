@@ -118,12 +118,12 @@ public sealed class AgentMemoryStore
             var maximum = Math.Clamp(maximumEntries, 1, 20);
             var recentDialogue = entries
                 .Where(entry => IsConversation(entry.Kind))
-                .TakeLast(6)
+                .TakeLast(Math.Min(4, maximum))
                 .ToList();
 
             var recentFailures = entries
                 .Where(entry => entry.Kind == "action-failed")
-                .TakeLast(2)
+                .TakeLast(Math.Min(2, Math.Max(0, maximum - recentDialogue.Count)))
                 .ToList();
 
             var queryTokens = Tokenize(topic);
@@ -145,7 +145,7 @@ public sealed class AgentMemoryStore
                                     !usedKeys.Contains(EntryKey(candidate.Entry)))
                 .OrderByDescending(candidate => candidate.Score)
                 .ThenByDescending(candidate => candidate.Entry.Time)
-                .Take(maximum)
+                .Take(Math.Max(0, maximum - recentDialogue.Count - recentFailures.Count))
                 .Select(candidate => candidate.Entry);
 
             return recentDialogue
@@ -154,7 +154,6 @@ public sealed class AgentMemoryStore
                 .GroupBy(EntryKey, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .OrderBy(entry => entry.Time)
-                .TakeLast(maximum)
                 .ToArray();
         }
         finally

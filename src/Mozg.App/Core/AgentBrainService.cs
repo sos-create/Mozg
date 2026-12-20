@@ -115,7 +115,7 @@ public sealed class AgentBrainService
             var screenshotElements = elements
                 .Select(element => element with { X = element.X - capture.Left, Y = element.Y - capture.Top })
                 .ToArray();
-            var memories = await _memory.ReadRecentAsync(10, cancellationToken).ConfigureAwait(false);
+            var memories = await _memory.ReadContextAsync(userGoal, 10, cancellationToken).ConfigureAwait(false);
 
             BrainDecision decision;
             try
@@ -171,8 +171,11 @@ public sealed class AgentBrainService
 
             var execution = await _actions.ExecuteAsync(action, cancellationToken).ConfigureAwait(false);
             previousResult = execution.Message;
-            await _memory.AppendAsync(execution.Succeeded ? "action-succeeded" : "action-failed",
-                $"{description} -> {previousResult}", cancellationToken).ConfigureAwait(false);
+            // Successful clicks and keypresses are execution telemetry, not useful memories.
+            // Retain failures so the agent can avoid blindly repeating unsuccessful actions.
+            if (!execution.Succeeded)
+                await _memory.AppendAsync("action-failed",
+                    $"{description} -> {previousResult}", cancellationToken).ConfigureAwait(false);
 
             if (execution.Succeeded)
             {
