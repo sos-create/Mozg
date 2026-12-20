@@ -73,6 +73,24 @@ if (Test-Path $installRoot) {
 }
 New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
 Copy-Item (Join-Path $Source "*") $installRoot -Recurse -Force
+
+# Remove only the two obsolete Q8 model files from earlier Mozg builds.
+# User memory, settings, pending tasks and their own adapter files remain untouched.
+$modelDirectory = Join-Path $installRoot "Data/Models"
+$obsoleteModels = @(
+    "Qwen3-VL-2B-Instruct-Q8_0.gguf",
+    "Qwen3-VL-2B-Instruct-Q8_0.gguf.part",
+    "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf",
+    "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf.part"
+)
+foreach ($obsoleteName in $obsoleteModels) {
+    $obsoletePath = Join-Path $modelDirectory $obsoleteName
+    if (Test-Path $obsoletePath) {
+        Remove-Item -LiteralPath $obsoletePath -Force
+        Write-Host "Removed obsolete model file: $obsoleteName"
+    }
+}
+
 New-Item -ItemType File -Path (Join-Path $installRoot ".mozg-portable") -Force | Out-Null
 
 $startLauncher = Join-Path $installRoot "Start-Mozg.cmd"

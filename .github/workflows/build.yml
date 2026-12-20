@@ -477,6 +477,37 @@ jobs:
               $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
               if ($hash -ne $model.Sha256) { throw "Installed offline model checksum mismatch: $($model.Name)" }
             }
+
+            # Simulate an existing user installation before upgrading: the update must
+            # preserve memory and user adapters while removing obsolete bundled weights.
+            $memoryDirectory = Join-Path $dataRoot "Memory"
+            $adapterDirectory = Join-Path $dataRoot "Adapters"
+            New-Item -ItemType Directory -Force -Path $memoryDirectory, $adapterDirectory | Out-Null
+            Set-Content -Path (Join-Path $memoryDirectory "user-memory-sentinel.jsonl") -Value '{"kind":"user","content":"keep memory"}'
+            Set-Content -Path (Join-Path $adapterDirectory "my-custom-adapter.gguf") -Value "user adapter"
+            Set-Content -Path (Join-Path $modelDir "Qwen3-VL-2B-Instruct-Q8_0.gguf") -Value "obsolete model"
+            Set-Content -Path (Join-Path $modelDir "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf") -Value "obsolete projector"
+
+            & $installScript -Source $publish -DestinationRoot $externalRoot -NoAutoStart
+
+            foreach ($preserved in @(
+              (Join-Path $memoryDirectory "user-memory-sentinel.jsonl"),
+              (Join-Path $adapterDirectory "my-custom-adapter.gguf")
+            )) {
+              if (-not (Test-Path $preserved)) { throw "Upgrade deleted persistent user data: $preserved" }
+            }
+            foreach ($obsolete in @(
+              (Join-Path $modelDir "Qwen3-VL-2B-Instruct-Q8_0.gguf"),
+              (Join-Path $modelDir "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf")
+            )) {
+              if (Test-Path $obsolete) { throw "Upgrade did not remove obsolete model data: $obsolete" }
+            }
+            foreach ($model in $installedModels) {
+              $path = Join-Path $modelDir $model.Name
+              $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($hash -ne $model.Sha256) { throw "Upgrade changed bundled model checksum: $($model.Name)" }
+            }
+
             & (Join-Path $externalRoot "Uninstall-Mozg.ps1")
 
             if (Test-Path $externalRoot) { throw "Uninstaller left files on the external target." }
