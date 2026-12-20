@@ -19,5 +19,12 @@ public static class ModelCatalog
         445_000_000,
         "Модуль зрения (Q8_0)");
 
-    public static long TotalDownloadBytes => LanguageModel.ExpectedSizeBytes + VisionProjector.ExpectedSizeBytes;
+    public static readonly ModelAsset WhisperBase = new(
+        "ggml-base.bin",
+        new Uri("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin?download=true"),
+        148_897_792,
+        "Модель распознавания русской речи (Whisper base)");
+
+    public static long TotalDownloadBytes =>
+        LanguageModel.ExpectedSizeBytes + VisionProjector.ExpectedSizeBytes + WhisperBase.ExpectedSizeBytes;
 }
