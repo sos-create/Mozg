@@ -109,7 +109,7 @@ if ($installedBytes -gt $maximumInstalledBytes) {
 }
 
 $modelsInstalledBytes = [long](Get-ChildItem $modelOutput -File -Recurse | Measure-Object -Property Length -Sum).Sum
-Compress-Archive -Path (Join-Path $output "*") -DestinationPath $zip -Force
+# Keep the single stored ZIP created above; do not recompress the quantized model payload.
 $zipBytes = (Get-Item $zip).Length
 # GitHub Release permits a single asset below 2 GiB. Keep a little safety margin.
 $maximumReleaseAssetBytes = 2000000000
