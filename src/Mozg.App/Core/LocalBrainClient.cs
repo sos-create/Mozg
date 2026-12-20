@@ -44,6 +44,7 @@ public sealed class LocalBrainClient
 - {"type":"open_app","target":"notepad"}
 - {"type":"open_url","url":"https://example.com"}
 - {"type":"search_web","text":"поисковый запрос"}
+- {"type":"read_url","url":"https://example.com"}
 - {"type":"wait","milliseconds":1000}
 Формат ответа — только один JSON-объект без Markdown:
 {"say":"Краткое пояснение","done":false,"action":{"type":"...","x":0,"y":0,"text":"","combo":"","direction":"","steps":1,"target":"","name":"","url":"","milliseconds":700}}
