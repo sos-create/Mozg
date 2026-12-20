@@ -131,12 +131,13 @@ public partial class MainWindow : Window
 
     private async void Microphone_Click(object sender, RoutedEventArgs e)
     {
-        if (!_modelDownloads.AreModelsInstalled)
+        if (!_modelDownloads.AreModelsInstalled || !_brainReady)
         {
-            ResultText.Text = "Сначала нажми «Загрузить мозг», чтобы скачать локальную модель распознавания речи.";
+            ResultText.Text = "Сначала установи и запусти локальный мозг.";
             return;
         }
 
+        ListenContinuouslyCheckBox.IsChecked = false;
         _voiceOperation?.Cancel();
         _voiceOperation?.Dispose();
         _voiceOperation = new CancellationTokenSource();
@@ -145,13 +146,15 @@ public partial class MainWindow : Window
         try
         {
             StatusText.Text = "Слушаю микрофон 8 секунд…";
-            ResultText.Text = "Говори после сигнала запуска записи. После 8 секунд речь будет распознана локально.";
+            ResultText.Text = "Говори. После записи Mozg распознает речь и выполнит задачу.";
             var wavPath = await _microphone.RecordWavAsync(TimeSpan.FromSeconds(8), token);
             StatusText.Text = "Распознаю русскую речь локально…";
             var recognized = await _whisper.TranscribeRussianAsync(wavPath, token);
             CommandBox.Text = recognized;
             ResultText.Text = $"Распознано: {recognized}";
             await ExecuteCommandAsync();
+            if (!token.IsCancellationRequested && !string.IsNullOrWhiteSpace(ResultText.Text))
+                await _speaker.SpeakRussianAsync(ResultText.Text, token);
         }
         catch (OperationCanceledException)
         {
@@ -163,6 +166,125 @@ public partial class MainWindow : Window
             ResultText.Text = $"Ошибка микрофона: {ex.Message}";
             StatusText.Text = "Микрофон недоступен";
         }
+    }
+
+    private async void ContinuousListening_Click(object sender, RoutedEventArgs e)
+    {
+        if (ListenContinuouslyCheckBox.IsChecked != true)
+        {
+            _voiceOperation?.Cancel();
+            StatusText.Text = "Постоянное прослушивание выключено";
+            return;
+        }
+
+        if (!_modelDownloads.AreModelsInstalled || !_brainReady)
+        {
+            ListenContinuouslyCheckBox.IsChecked = false;
+            ResultText.Text = "Сначала установи и запусти локальный мозг.";
+            return;
+        }
+
+        _voiceOperation?.Cancel();
+        _voiceOperation?.Dispose();
+        _voiceOperation = new CancellationTokenSource();
+        await ContinuousListeningLoopAsync(_voiceOperation.Token);
+    }
+
+    private async Task ContinuousListeningLoopAsync(CancellationToken cancellationToken)
+    {
+        StatusText.Text = "Постоянное прослушивание включено. Начинай фразу со слова «Мозг».";
+        BrainStatusText.Text = "Ожидаю обращение «Мозг»";
+
+        while (!cancellationToken.IsCancellationRequested && ListenContinuouslyCheckBox.IsChecked == true)
+        {
+            try
+            {
+                StatusText.Text = "Слушаю микрофон…";
+                var wavPath = await _microphone.RecordWavAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                StatusText.Text = "Распознаю речь…";
+                var recognized = await _whisper.TranscribeRussianAsync(wavPath, cancellationToken);
+                if (!TryGetWakeWordCommand(recognized, out var command))
+                    continue;
+
+                if (string.IsNullOrWhiteSpace(command))
+                {
+                    BrainStatusText.Text = "Слышу тебя. Жду команду.";
+                    continue;
+                }
+
+                if (IsStopListeningCommand(command))
+                {
+                    ListenContinuouslyCheckBox.IsChecked = false;
+                    await _speaker.SpeakRussianAsync("Хорошо, перестаю слушать.", cancellationToken);
+                    break;
+                }
+
+                CommandBox.Text = command;
+                ResultText.Text = $"Распознано: {command}";
+                await ExecuteCommandAsync();
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var spokenReply = ResultText.Text.Trim();
+                if (!string.IsNullOrWhiteSpace(spokenReply))
+                {
+                    StatusText.Text = "Отвечаю голосом…";
+                    await _speaker.SpeakRussianAsync(spokenReply, cancellationToken);
+                }
+                await Task.Delay(350, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (InvalidOperationException ex) when (
+                ex.Message.Contains("слишком мало звука", StringComparison.OrdinalIgnoreCase) ||
+                ex.Message.Contains("Не удалось распознать речь", StringComparison.OrdinalIgnoreCase))
+            {
+                // A quiet five-second segment is normal while waiting for the wake word.
+                continue;
+            }
+            catch (Exception ex)
+            {
+                ResultText.Text = $"Ошибка голосового режима: {ex.Message}";
+                StatusText.Text = "Голосовой режим приостановлен из-за ошибки";
+                await Task.Delay(1200, cancellationToken);
+            }
+        }
+
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            ListenContinuouslyCheckBox.IsChecked = false;
+            StatusText.Text = "Постоянное прослушивание выключено";
+            BrainStatusText.Text = "Камера: " + (_brainAgent.CameraEnabled ? "включена" : "отключена");
+        }
+    }
+
+    private static bool TryGetWakeWordCommand(string recognized, out string command)
+    {
+        var text = recognized.Trim().TrimStart(' ', ',', '.', '!', '?', ':', ';', '-', '—');
+        if (text.StartsWith("мозг", StringComparison.OrdinalIgnoreCase))
+        {
+            command = text[4..].TrimStart(' ', ',', '.', '!', '?', ':', ';', '-', '—');
+            return true;
+        }
+
+        if (text.StartsWith("mozg", StringComparison.OrdinalIgnoreCase) ||
+            text.StartsWith("moz", StringComparison.OrdinalIgnoreCase))
+        {
+            var length = text.StartsWith("mozg", StringComparison.OrdinalIgnoreCase) ? 4 : 3;
+            command = text[length..].TrimStart(' ', ',', '.', '!', '?', ':', ';', '-', '—');
+            return true;
+        }
+
+        command = "";
+        return false;
+    }
+
+    private static bool IsStopListeningCommand(string command)
+    {
+        var normalized = command.Trim().ToLowerInvariant();
+        return normalized is "стоп" or "остановись" or "перестань слушать" or
+            "выключи прослушивание" or "не слушай" or "хватит слушать";
     }
 
     private async void Speak_Click(object sender, RoutedEventArgs e)
@@ -292,6 +414,7 @@ public partial class MainWindow : Window
     {
         _activeCommand?.Cancel();
         _voiceOperation?.Cancel();
+        ListenContinuouslyCheckBox.IsChecked = false;
         StatusText.Text = "Запрошена остановка команды";
     }
 }

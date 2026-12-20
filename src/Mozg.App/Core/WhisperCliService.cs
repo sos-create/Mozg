@@ -54,10 +54,29 @@ public sealed class WhisperCliService
             if (!process.Start())
                 throw new InvalidOperationException("Не удалось запустить локальное распознавание речи.");
 
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            var standardOutput = await stdoutTask.ConfigureAwait(false);
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    if (!process.HasExited)
+                        process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+
+                try { await process.WaitForExitAsync().ConfigureAwait(false); }
+                catch (InvalidOperationException) { }
+                await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+                throw;
+            }
+
+            await stdoutTask.ConfigureAwait(false);
             var errorText = await stderrTask.ConfigureAwait(false);
 
             if (process.ExitCode != 0)
