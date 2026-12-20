@@ -28,8 +28,9 @@ public sealed class ScreenCaptureService : IDisposable
         if (_captureTask is { IsCompleted: false }) return;
 
         _captureCancellation?.Dispose();
-        _captureCancellation = new CancellationTokenSource();
-        _captureTask = Task.Run(() => CaptureLoopAsync(_captureCancellation.Token));
+        var cancellation = new CancellationTokenSource();
+        _captureCancellation = cancellation;
+        _captureTask = Task.Run(() => CaptureLoopAsync(cancellation.Token));
     }
 
     public async Task StopContinuousCaptureAsync()
