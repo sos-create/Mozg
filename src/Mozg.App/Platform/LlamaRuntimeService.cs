@@ -41,7 +41,7 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
             try
             {
                 await StartServerAsync(useGpuAuto: true, cancellationToken).ConfigureAwait(false);
-                WriteRuntimeLog("Local model server started with automatic Vulkan/GPU offload selection.");
+                WriteRuntimeLog("Local model server started with Vulkan and up to 99 GPU layers.");
             }
             catch (OperationCanceledException)
             {
@@ -111,7 +111,7 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         startInfo.ArgumentList.Add("--threads");
         startInfo.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount - 1, 2, 8).ToString());
         startInfo.ArgumentList.Add("--n-gpu-layers");
-        startInfo.ArgumentList.Add(useGpuAuto ? "auto" : "0");
+        startInfo.ArgumentList.Add(useGpuAuto ? "99" : "0");
         startInfo.ArgumentList.Add("--jinja");
         startInfo.ArgumentList.Add("--no-webui");
 
