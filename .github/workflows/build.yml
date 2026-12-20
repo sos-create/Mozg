@@ -90,6 +90,24 @@ jobs:
           if (-not $exe) { throw "llama-server.exe not found after build" }
           & $exe.FullName --version
           if ($LASTEXITCODE -ne 0) { throw "llama-server smoke test failed" }
+      - name: Validate llama-server runtime arguments
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "llama-server.exe not found for argument smoke test" }
+          $help = (& $exe.FullName --help 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
+          $required = @("--model", "--mmproj", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--jinja", "--no-webui")
+          foreach ($flag in $required) {
+            if (-not $help.Contains($flag)) { throw "llama-server help does not expose required runtime flag: $flag" }
+          }
+          $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --n-gpu-layers 99 --ctx-size 4096 --batch-size 512 --ubatch-size 128 --threads 4 --host 127.0.0.1 --port 0 --jinja --no-webui 2>&1 | Out-String)
+          if ($LASTEXITCODE -eq 0) { throw "llama-server unexpectedly started with nonexistent model files" }
+          if ($probe -match "unknown argument|unrecognized option|invalid value|invalid integer|unknown option") {
+            throw "Mozg runtime arguments are not accepted by this llama-server build: $probe"
+          }
+          Write-Host "llama-server accepted the command-line options used by Mozg (expected missing-model error received)."
+
       - name: Stage native inference engine
         shell: pwsh
         run: |
@@ -101,8 +119,11 @@ jobs:
           Get-ChildItem (Join-Path $PWD "external/llama.cpp/build") -Filter "*.dll" -File -Recurse |
             Copy-Item -Destination $target -Force
           if (-not (Test-Path (Join-Path $target "llama-server.exe"))) { throw "llama-server.exe missing from staged runtime" }
+          $vulkanBackend = Get-ChildItem $target -Filter "*vulkan*.dll" -File -Recurse | Select-Object -First 1
+          if (-not $vulkanBackend) { throw "Vulkan backend DLL was not built or staged. GPU support cannot be claimed." }
+          Write-Host "Verified Vulkan backend: $($vulkanBackend.Name)"
           Write-Host "Native runtime files:"
-          Get-ChildItem $target | Select-Object Name, Length
+          Get-ChildItem $target -Recurse | Select-Object FullName, Length
       - name: Configure native camera module
         shell: pwsh
         run: cmake -S native/MozgCamera -B native/MozgCamera/build -A x64
