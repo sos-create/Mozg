@@ -219,13 +219,6 @@ public sealed class UiAutomationService
                 return false;
             }
 
-            var sensitiveContext = FindSensitiveContext(element);
-            if (!string.IsNullOrWhiteSpace(sensitiveContext))
-            {
-                message = $"Нажатие заблокировано: элемент или его окно относится к потенциально необратимому действию («{sensitiveContext}»). Выполни это действие вручную после проверки.";
-                return false;
-            }
-
             if (!element.Current.IsEnabled)
             {
                 message = $"Элемент «{name}» найден, но отключён.";
