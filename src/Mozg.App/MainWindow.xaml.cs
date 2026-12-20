@@ -15,9 +15,13 @@ public partial class MainWindow : Window
     private readonly AgentMemoryStore _memory = new();
     private readonly AgentCommandProcessor _agent;
     private readonly ModelDownloadService _modelDownloads = new();
+    private readonly MicrophoneCaptureService _microphone = new();
+    private readonly SpeechOutputService _speaker = new();
+    private readonly WhisperCliService _whisper;
     private readonly LlamaRuntimeService _runtime;
     private readonly AgentBrainService _brainAgent;
     private CancellationTokenSource? _activeCommand;
+    private CancellationTokenSource? _voiceOperation;
     private bool _brainReady;
     private bool _closing;
 
@@ -26,6 +30,7 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         _agent = new AgentCommandProcessor(_screenCapture, _windows, _uiAutomation, _memory);
+        _whisper = new WhisperCliService(_modelDownloads);
         _runtime = new LlamaRuntimeService(_modelDownloads);
         var brainClient = new LocalBrainClient(_runtime);
         var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation, _screenCapture);
@@ -43,6 +48,7 @@ public partial class MainWindow : Window
         {
             _closing = true;
             _activeCommand?.Cancel();
+            _voiceOperation?.Cancel();
             await _runtime.DisposeAsync();
         };
     }
@@ -51,7 +57,7 @@ public partial class MainWindow : Window
     {
         if (!_modelDownloads.AreModelsInstalled)
         {
-            BrainStatusText.Text = "Модель не установлена";
+            BrainStatusText.Text = "Модели не установлены";
             InstallBrainButton.IsEnabled = true;
             return;
         }
@@ -83,8 +89,8 @@ public partial class MainWindow : Window
 
         InstallBrainButton.IsEnabled = false;
         InstallBrainButton.Content = "Подготовка…";
-        StatusText.Text = "Скачиваю модель и модуль зрения (около 1,6 ГБ)…";
-        BrainStatusText.Text = "Загрузка модели";
+        StatusText.Text = "Скачиваю модели (около 1,7 ГБ)…";
+        BrainStatusText.Text = "Загрузка локальных моделей";
 
         try
         {
@@ -97,6 +103,7 @@ public partial class MainWindow : Window
             });
 
             _activeCommand?.Cancel();
+            _voiceOperation?.Cancel();
             await _modelDownloads.EnsureModelsAsync(progress, CancellationToken.None);
             InstallBrainButton.Content = "Запускаю мозг…";
             BrainStatusText.Text = "Модели установлены, запуск…";
@@ -106,7 +113,7 @@ public partial class MainWindow : Window
             InstallBrainButton.Content = "Мозг подключён";
             BrainStatusText.Text = "Локальный мозг работает";
             StatusText.Text = "Мозг загружен. Теперь можно давать задачи обычным языком.";
-            ResultText.Text = "Локальная мультимодальная модель установлена и запущена. Mozg может анализировать снимки экрана и выбирать следующие действия.";
+            ResultText.Text = "Локальная мультимодальная модель установлена и запущена. Mozg анализирует снимки экрана и выбирает следующие действия.";
         }
         catch (Exception ex)
         {
@@ -114,6 +121,60 @@ public partial class MainWindow : Window
             InstallBrainButton.Content = "Повторить загрузку";
             BrainStatusText.Text = "Ошибка установки модели";
             StatusText.Text = "Не удалось подготовить локальный мозг";
+            ResultText.Text = ex.Message;
+        }
+    }
+
+    private async void Microphone_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_modelDownloads.AreModelsInstalled)
+        {
+            ResultText.Text = "Сначала нажми «Загрузить мозг», чтобы скачать локальную модель распознавания речи.";
+            return;
+        }
+
+        _voiceOperation?.Cancel();
+        _voiceOperation?.Dispose();
+        _voiceOperation = new CancellationTokenSource();
+        var token = _voiceOperation.Token;
+
+        try
+        {
+            StatusText.Text = "Слушаю микрофон 8 секунд…";
+            ResultText.Text = "Говори после сигнала запуска записи. После 8 секунд речь будет распознана локально.";
+            var wavPath = await _microphone.RecordWavAsync(TimeSpan.FromSeconds(8), token);
+            StatusText.Text = "Распознаю русскую речь локально…";
+            var recognized = await _whisper.TranscribeRussianAsync(wavPath, token);
+            CommandBox.Text = recognized;
+            ResultText.Text = $"Распознано: {recognized}";
+            await ExecuteCommandAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            ResultText.Text = "Запись или распознавание остановлено.";
+            StatusText.Text = "Остановлено";
+        }
+        catch (Exception ex)
+        {
+            ResultText.Text = $"Ошибка микрофона: {ex.Message}";
+            StatusText.Text = "Микрофон недоступен";
+        }
+    }
+
+    private async void Speak_Click(object sender, RoutedEventArgs e)
+    {
+        var text = ResultText.Text.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        try
+        {
+            StatusText.Text = "Озвучиваю ответ…";
+            await _speaker.SpeakRussianAsync(text);
+            StatusText.Text = "Готово";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось озвучить ответ";
             ResultText.Text = ex.Message;
         }
     }
@@ -218,6 +279,7 @@ public partial class MainWindow : Window
     private void Stop_Click(object sender, RoutedEventArgs e)
     {
         _activeCommand?.Cancel();
+        _voiceOperation?.Cancel();
         StatusText.Text = "Запрошена остановка команды";
     }
 }
