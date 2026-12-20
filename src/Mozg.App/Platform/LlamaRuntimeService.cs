@@ -195,17 +195,23 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         var sourceDirectory = Path.GetDirectoryName(RuntimePath)!;
         var cpuDirectory = AppPaths.EnsureDirectory("CpuRuntime");
 
-        foreach (var existingFile in Directory.EnumerateFiles(cpuDirectory))
+        foreach (var existingFile in Directory.EnumerateFiles(cpuDirectory, "*", SearchOption.AllDirectories))
             File.Delete(existingFile);
+        foreach (var existingDirectory in Directory.EnumerateDirectories(cpuDirectory, "*", SearchOption.AllDirectories)
+                     .OrderByDescending(path => path.Length))
+            Directory.Delete(existingDirectory, recursive: false);
 
-        foreach (var sourceFile in Directory.EnumerateFiles(sourceDirectory))
+        foreach (var sourceFile in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories))
         {
             var fileName = Path.GetFileName(sourceFile);
             if (Path.GetExtension(sourceFile).Equals(".dll", StringComparison.OrdinalIgnoreCase) &&
                 fileName.Contains("vulkan", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            File.Copy(sourceFile, Path.Combine(cpuDirectory, fileName), overwrite: true);
+            var relativePath = Path.GetRelativePath(sourceDirectory, sourceFile);
+            var destination = Path.Combine(cpuDirectory, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(sourceFile, destination, overwrite: true);
         }
 
         var cpuExecutable = Path.Combine(cpuDirectory, "llama-server.exe");
@@ -214,7 +220,7 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
                 "Не удалось подготовить изолированный CPU runtime llama.cpp.",
                 cpuExecutable);
 
-        if (Directory.EnumerateFiles(cpuDirectory, "*vulkan*.dll", SearchOption.TopDirectoryOnly).Any())
+        if (Directory.EnumerateFiles(cpuDirectory, "*vulkan*.dll", SearchOption.AllDirectories).Any())
             throw new InvalidOperationException("CPU runtime содержит Vulkan backend DLL; изоляция CPU-режима не удалась.");
 
         WriteRuntimeLog($"Prepared CPU-only runtime in {cpuDirectory}; Vulkan backend DLLs were excluded.");

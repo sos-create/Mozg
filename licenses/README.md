@@ -3,8 +3,10 @@
 Mozg bundles the following third-party components. Their source is compiled into or packaged beside Mozg; no separate user installation is required.
 
 ## llama.cpp
-- Version: v1.2.0
+- Release: b13504
+- Pinned source commit: 53e4a1aa6f88a40e9046d23f43b28e9d6c32b8ee
 - Project: https://github.com/ggml-org/llama.cpp
+- Windows x64 runtime: official release archive `llama-b13504-bin-win-vulkan-x64.zip`, SHA-256 pinned in `.github/workflows/build.yml`
 - License: MIT
 - License text: [llama.cpp-LICENSE.txt](llama.cpp-LICENSE.txt)
 
@@ -30,6 +32,6 @@ Mozg bundles the following third-party components. Their source is compiled into
 - License text: [whisper-model-LICENSE.txt](whisper-model-LICENSE.txt)
 - The exact model revision and expected SHA-256 value are pinned in `src/Mozg.App/Core/ModelCatalog.cs`.
 
-## Vulkan SDK
-- Vulkan SDK is a build-time dependency used to compile the optional llama.cpp Vulkan backend.
-- At runtime Mozg uses the Vulkan loader and driver supplied by the user's graphics driver. CPU fallback is available if Vulkan startup fails.
+## Vulkan runtime
+- The Vulkan backend DLL is included in the pinned official llama.cpp runtime archive.
+- At runtime Mozg uses the Vulkan loader and driver supplied by the user's graphics driver. The CPU fallback uses a separate copy of the runtime without Vulkan backend DLLs.

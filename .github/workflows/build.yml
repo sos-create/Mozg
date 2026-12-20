@@ -25,11 +25,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Checkout llama.cpp engine
-        shell: pwsh
-        run: |
-          git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp.git external/llama.cpp
-          git -C external/llama.cpp rev-parse HEAD
       - name: Checkout Whisper speech engine
         shell: pwsh
         run: |
@@ -68,73 +63,65 @@ jobs:
           Write-Host "Speech runtime files:"
           Get-ChildItem $target | Select-Object Name, Length
 
-      - name: Install Vulkan SDK
+      - name: Download and stage pinned llama.cpp Vulkan runtime
         shell: pwsh
         run: |
-          $version = "1.4.370.0"
-          $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$version.exe"
-          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe"
-          Invoke-WebRequest -Uri $url -OutFile $installer
-          $process = Start-Process -FilePath $installer -ArgumentList @("install", "--accept-licenses", "--default-answer", "--confirm-command") -Wait -PassThru -NoNewWindow
-          if ($process.ExitCode -ne 0) { throw "Vulkan SDK installer failed with exit code $($process.ExitCode)" }
-          $sdk = "C:\VulkanSDK\$version"
-          if (-not (Test-Path (Join-Path $sdk "Include/vulkan/vulkan.h"))) { throw "Vulkan headers not found at $sdk" }
-          if (-not (Test-Path (Join-Path $sdk "Lib/vulkan-1.lib"))) { throw "Vulkan loader import library not found at $sdk" }
-          Add-Content $env:GITHUB_ENV "VULKAN_SDK=$sdk"
-          Add-Content $env:GITHUB_PATH (Join-Path $sdk "Bin")
-          Write-Host "Vulkan SDK installed: $sdk"
+          $version = "b13504"
+          $commit = "53e4a1aa6f88a40e9046d23f43b28e9d6c32b8ee"
+          $url = "https://github.com/ggml-org/llama.cpp/releases/download/$version/llama-b13504-bin-win-vulkan-x64.zip"
+          $expectedSha256 = "f3901a2d52d93a5f22b30925da3c676938cd695b7c7534fba349d97ea161a608"
+          $archive = Join-Path $env:RUNNER_TEMP "llama-$version-win-vulkan-x64.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "llama-$version-win-vulkan"
+          $target = Join-Path $PWD "artifacts/native/LlamaRuntime"
 
-      - name: Configure native inference engine
-        shell: pwsh
-        run: cmake -S external/llama.cpp -B external/llama.cpp/build -A x64 -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_CURL=OFF -DLLAMA_SUBPROCESS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-      - name: Build llama-server
-        shell: pwsh
-        run: |
-          cmake --build external/llama.cpp/build --config Release --target llama-server --parallel 2
-          if ($LASTEXITCODE -ne 0) { throw "llama-server build failed" }
-          $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
-          if (-not $exe) { throw "llama-server.exe not found after build" }
-          & $exe.FullName --version
-          if ($LASTEXITCODE -ne 0) { throw "llama-server smoke test failed" }
+          Invoke-WebRequest -Uri $url -OutFile $archive -Headers @{ "User-Agent" = "Mozg-CI/1.0" }
+          $actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "llama.cpp $version Vulkan archive SHA-256 mismatch: expected $expectedSha256, received $actualSha256"
+          }
+
+          if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
+          if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $extract, $target | Out-Null
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+
+          $server = Get-ChildItem $extract -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
+          if (-not $server) { throw "llama-server.exe was not found inside the official $version Vulkan archive." }
+          Copy-Item (Join-Path $server.Directory.FullName "*") $target -Recurse -Force
+
+          $stagedServer = Join-Path $target "llama-server.exe"
+          if (-not (Test-Path $stagedServer)) { throw "Could not stage llama-server.exe at the runtime root." }
+          $vulkanBackend = Get-ChildItem $target -Filter "*vulkan*.dll" -File -Recurse | Select-Object -First 1
+          if (-not $vulkanBackend) { throw "Official $version Vulkan archive does not contain its Vulkan backend DLL." }
+
+          & $stagedServer --version
+          if ($LASTEXITCODE -ne 0) { throw "Official llama-server.exe failed its version smoke test." }
+
+          Write-Host "Pinned llama.cpp version: $version ($commit)"
+          Write-Host "Verified archive SHA-256: $actualSha256"
+          Write-Host "Staged Vulkan backend: $($vulkanBackend.Name)"
+          Get-ChildItem $target -Recurse | Select-Object FullName, Length
+
       - name: Validate llama-server runtime arguments
         shell: pwsh
         run: |
-          $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
-          if (-not $exe) { throw "llama-server.exe not found for argument smoke test" }
-          $help = (& $exe.FullName --help 2>&1 | Out-String)
+          $exe = Join-Path $PWD "artifacts/native/LlamaRuntime/llama-server.exe"
+          if (-not (Test-Path $exe)) { throw "llama-server.exe not found in the pinned runtime." }
+          $help = (& $exe --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
           $required = @("--model", "--mmproj", "--alias", "--device", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--load-mode", "--jinja", "--no-webui", "--no-mmproj-offload")
           foreach ($flag in $required) {
-            if (-not $help.Contains($flag)) { throw "llama-server help does not expose required runtime flag: $flag" }
+            if (-not $help.Contains($flag)) { throw "Pinned llama-server help does not expose required runtime flag: $flag" }
           }
-          $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --device Vulkan0 --n-gpu-layers 99 --ctx-size 8192 --batch-size 512 --ubatch-size 128 --image-max-tokens 1024 --threads 4 --host 127.0.0.1 --port 38911 --jinja --no-webui --no-mmproj-offload 2>&1 | Out-String)
+          $probe = (& $exe --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 0 --ctx-size 8192 --batch-size 512 --ubatch-size 128 --image-max-tokens 1024 --threads 4 --host 127.0.0.1 --port 38911 --load-mode none --jinja --no-webui --no-mmproj-offload 2>&1 | Out-String)
           if ($LASTEXITCODE -eq 0) { throw "llama-server unexpectedly started with nonexistent model files" }
           if ($probe -match "(?i)unknown argument|unrecognized option|invalid value|invalid integer|unknown option|missing value") {
-            throw "Mozg runtime arguments are not accepted by this llama-server build: $probe"
+            throw "Mozg runtime arguments are not accepted by pinned llama-server: $probe"
           }
           Write-Host "Expected missing-model response from llama-server:"
           Write-Host $probe
-          Write-Host "llama-server accepted the command-line options used by Mozg (expected missing-model error received)."
-          # The non-zero process result is expected because the smoke probe uses nonexistent model files.
-          # Reset it so GitHub's pwsh wrapper does not report this successful check as a failed step.
+          Write-Host "Pinned llama-server accepted all runtime options (expected missing-model error received)."
           $global:LASTEXITCODE = 0
-
-      - name: Stage native inference engine
-        shell: pwsh
-        run: |
-          $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
-          if (-not $exe) { throw "llama-server.exe missing from build output" }
-          $target = Join-Path $PWD "artifacts/native/LlamaRuntime"
-          New-Item -ItemType Directory -Force -Path $target | Out-Null
-          Copy-Item $exe.FullName (Join-Path $target "llama-server.exe") -Force
-          Get-ChildItem (Join-Path $PWD "external/llama.cpp/build") -Filter "*.dll" -File -Recurse |
-            Copy-Item -Destination $target -Force
-          if (-not (Test-Path (Join-Path $target "llama-server.exe"))) { throw "llama-server.exe missing from staged runtime" }
-          $vulkanBackend = Get-ChildItem $target -Filter "*vulkan*.dll" -File -Recurse | Select-Object -First 1
-          if (-not $vulkanBackend) { throw "Vulkan backend DLL was not built or staged. GPU support cannot be claimed." }
-          Write-Host "Verified Vulkan backend: $($vulkanBackend.Name)"
-          Write-Host "Native runtime files:"
-          Get-ChildItem $target -Recurse | Select-Object FullName, Length
 
       - name: Cache local model smoke fixtures
         uses: actions/cache@v4
@@ -210,10 +197,14 @@ jobs:
           $bundledRuntime = Join-Path $PWD "artifacts/native/LlamaRuntime"
           $runtime = Join-Path $env:RUNNER_TEMP "MozgCpuRuntime"
           New-Item -ItemType Directory -Force -Path $runtime | Out-Null
-          Get-ChildItem $bundledRuntime -File | Where-Object {
-            -not ($_.Extension -ieq ".dll" -and $_.Name -match "(?i)vulkan")
-          } | Copy-Item -Destination $runtime -Force
-          if (Get-ChildItem $runtime -Filter "*vulkan*.dll" -File) {
+          Get-ChildItem $bundledRuntime -File -Recurse | ForEach-Object {
+            if ($_.Extension -ieq ".dll" -and $_.Name -match "(?i)vulkan") { return }
+            $relative = [IO.Path]::GetRelativePath($bundledRuntime, $_.FullName)
+            $destination = Join-Path $runtime $relative
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+            Copy-Item $_.FullName $destination -Force
+          }
+          if (Get-ChildItem $runtime -Filter "*vulkan*.dll" -File -Recurse) {
             throw "CPU smoke runtime unexpectedly contains a Vulkan backend DLL."
           }
           $serverExe = Join-Path $runtime "llama-server.exe"

@@ -7,7 +7,7 @@
 ## Что входит в текущую ветку
 
 - Локальная мультимодальная модель **Qwen3-VL-2B-Instruct Q8_0 (ggml-org)** с отдельным vision projector **Q8_0**.
-- Встроенный движок llama.cpp, собранный с Vulkan; запуск с GPU layers и автоматический CPU fallback. При fallback отключается также offload мультимодального проектора.
+- Встроенный официальный llama.cpp b13504 runtime с Vulkan backend; запуск с GPU layers и автоматический CPU fallback. При fallback создаётся отдельная копия без Vulkan DLL, а offload мультимодального проектора отключается.
 - Встроенный whisper.cpp для локального распознавания речи; русский язык фиксирован в режиме микрофона.
 - Захват рабочего стола и чтение доступных подписанных элементов Windows UI Automation.
 - Реальное управление курсором, щелчки, прокрутка, печать текста, клавиши и безопасные комбинации удержания для игровых действий.
@@ -59,7 +59,7 @@
 
 ## Сборка
 
-Сборка выполняется на Windows x64 с .NET 10 SDK, CMake и MSVC Build Tools. Workflow GitHub Actions сам собирает llama.cpp, whisper.cpp, камеру и WPF-приложение, проверяет CLI, runtime, Vulkan backend, распознавание WAV, реальный запрос Qwen3-VL по изображению, затем формирует self-contained ZIP.
+Сборка выполняется на Windows x64 с .NET 10 SDK, CMake и MSVC Build Tools. Workflow GitHub Actions скачивает официальный llama.cpp b13504 Vulkan runtime и проверяет его SHA-256, компилирует whisper.cpp, камеру и WPF-приложение, проверяет реальные запросы к Qwen3-VL, установку/удаление и затем формирует self-contained ZIP.
 
 Для локальной публикации из корня репозитория после сборки и staging native runtimes:
 
