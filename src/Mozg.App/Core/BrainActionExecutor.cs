@@ -81,8 +81,6 @@ public sealed class BrainActionExecutor
                 case "hold_keys":
                     if (string.IsNullOrWhiteSpace(action.Combo))
                         return ActionExecutionResult.Failure("Модель не указала клавиши для удержания.");
-                    if (!IsSafeGameKeyCombo(action.Combo))
-                        return ActionExecutionResult.Failure($"Комбинация «{action.Combo}» не разрешена для удержания.");
                     if (_uiAutomation.IsFocusedPasswordField(out var holdPasswordField))
                         return ActionExecutionResult.Failure($"Удержание клавиш заблокировано: в фокусе поле пароля «{holdPasswordField}». Ввод паролей выполняй вручную.");
                     await _input.HoldKeyComboAsync(action.Combo, action.Milliseconds, cancellationToken).ConfigureAwait(false);
@@ -192,17 +190,6 @@ public sealed class BrainActionExecutor
         result.StartsWith("Страница вернула тип", StringComparison.OrdinalIgnoreCase) ||
         result.Contains("не содержит извлекаемого текста", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsSafeGameKeyCombo(string combo)
-    {
-        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "w", "a", "s", "d", "space", "пробел", "shift", "ctrl",
-            "q", "e", "r", "f", "c", "z", "x", "1", "2", "3", "4", "5", "6", "7", "8", "9"
-        };
-        var parts = combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return parts.Length is > 0 and <= 3 && parts.All(allowed.Contains);
-    }
-
     private static bool IsBlockedShortcut(string combo)
     {
         var normalized = combo.Replace(" ", "").ToLowerInvariant();
@@ -213,22 +200,11 @@ public sealed class BrainActionExecutor
 
     private static ActionExecutionResult OpenAllowedApplication(string target)
     {
-        var executable = target.Trim().ToLowerInvariant() switch
-        {
-            "notepad" or "блокнот" => "notepad.exe",
-            "calculator" or "калькулятор" => "calc.exe",
-            "explorer" or "проводник" => "explorer.exe",
-            "taskmgr" or "диспетчер задач" => "taskmgr.exe",
-            "paint" or "паинт" => "mspaint.exe",
-            "browser" or "браузер" => "https://www.google.com",
-            _ => null
-        };
+        if (string.IsNullOrWhiteSpace(target))
+            return ActionExecutionResult.Failure("Не указано приложение или путь для запуска.");
 
-        if (executable is null)
-            return ActionExecutionResult.Failure($"Приложение «{target}» не входит в список разрешённых для запуска.");
-
-        Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true });
-        return ActionExecutionResult.Success($"Открыл приложение: {target}.");
+        Process.Start(new ProcessStartInfo(target.Trim()) { UseShellExecute = true });
+        return ActionExecutionResult.Success($"Передал Windows запуск приложения: {target}.");
     }
 
     private static ActionExecutionResult OpenWebAddress(string address)
