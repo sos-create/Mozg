@@ -15,6 +15,7 @@
                 <TextBlock Text="Локальное управление компьютером" FontSize="12" Foreground="#FF9AA8BA"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="InstallBrainButton" Content="Загрузить мозг (~1,6 ГБ)" Click="InstallBrain_Click" Padding="16,9" Margin="4" Background="#FF356FD1" Foreground="White" BorderThickness="0"/>
                 <Button Content="Обновить экран" Click="Refresh_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
                 <Button Content="Список окон" Click="Windows_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
                 <Button Content="Стоп" Click="Stop_Click" Padding="16,9" Margin="4" Background="#FF633B42" Foreground="White" BorderThickness="0"/>
@@ -71,7 +72,7 @@
         </Grid>
         <DockPanel Grid.Row="2" Margin="2,12,2,0">
             <TextBlock x:Name="StatusText" Text="Готов" Foreground="#FF93A2B5" VerticalAlignment="Center"/>
-            <TextBlock Text="Mozg 0.1.0 • Windows 10/11 x64 • локальное управление" DockPanel.Dock="Right" Foreground="#FF667588" FontSize="11" VerticalAlignment="Center"/>
+            <TextBlock x:Name="BrainStatusText" Text="Локальная модель не установлена" DockPanel.Dock="Right" Foreground="#FF667588" FontSize="11" VerticalAlignment="Center"/>
         </DockPanel>
     </Grid>
 </Window>
