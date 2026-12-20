@@ -99,7 +99,16 @@ public sealed class AgentBrainService
                 }
             }
 
-            var elements = await Task.Run(() => _uiAutomation.GetVisibleElements(100), cancellationToken).ConfigureAwait(false);
+            var elements = await Task.Run(() =>
+            {
+                var general = _uiAutomation.GetVisibleElements(100);
+                var desktopIcons = _uiAutomation.GetDesktopIcons(80);
+                return general.Concat(desktopIcons)
+                    .GroupBy(element => $"{element.ControlType}|{element.Name}|{element.X:0}|{element.Y:0}")
+                    .Select(group => group.First())
+                    .Take(180)
+                    .ToArray();
+            }, cancellationToken).ConfigureAwait(false);
             // UI Automation reports desktop-global coordinates. The model's clicks are
             // relative to the captured screenshot, so normalize for multi-monitor layouts
             // and displays whose virtual desktop starts at a negative X/Y coordinate.
