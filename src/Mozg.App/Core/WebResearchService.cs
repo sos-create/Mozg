@@ -20,7 +20,7 @@ public sealed class WebResearchService
             return "Пустой поисковый запрос.";
 
         var endpoint = new Uri("https://html.duckduckgo.com/html/?q=" + Uri.EscapeDataString(query.Trim()));
-        using var response = await Http.GetAsync(endpoint, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        using var response = await SendPublicGetAsync(endpoint, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var html = await ReadLimitedTextAsync(response, MaxHtmlBytes, cancellationToken).ConfigureAwait(false);
@@ -52,7 +52,7 @@ public sealed class WebResearchService
         if (IsPrivateOrLocalHost(uri.Host))
             return "Адрес отклонён: Mozg не загружает локальные адреса, localhost, внутренние IP или сетевые устройства.";
 
-        using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        using var response = await SendPublicGetAsync(uri, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
@@ -129,6 +129,33 @@ public sealed class WebResearchService
         return Regex.Replace(text, @"\n\s*\n+", "\n").Trim();
     }
 
+    private static async Task<HttpResponseMessage> SendPublicGetAsync(Uri initialUri, CancellationToken cancellationToken)
+    {
+        var current = initialUri;
+        for (var hop = 0; hop <= 5; hop++)
+        {
+            if ((current.Scheme != Uri.UriSchemeHttp && current.Scheme != Uri.UriSchemeHttps) ||
+                IsPrivateOrLocalHost(current.Host))
+                throw new InvalidOperationException("Переход отклонён: сайт перенаправил запрос на локальный или недопустимый адрес.");
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if ((int)response.StatusCode is >= 300 and <= 399)
+            {
+                var location = response.Headers.Location;
+                response.Dispose();
+                if (location is null)
+                    throw new HttpRequestException("Сервер вернул редирект без адреса Location.");
+                current = location.IsAbsoluteUri ? location : new Uri(current, location);
+                continue;
+            }
+
+            return response;
+        }
+
+        throw new HttpRequestException("Слишком много перенаправлений при загрузке страницы.");
+    }
+
     private static async Task<string> ReadLimitedTextAsync(
         HttpResponseMessage response,
         int maximumBytes,
@@ -184,7 +211,7 @@ public sealed class WebResearchService
     {
         var handler = new HttpClientHandler
         {
-            AllowAutoRedirect = true,
+            AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
