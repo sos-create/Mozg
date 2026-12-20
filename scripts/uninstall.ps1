@@ -1,42 +1,28 @@
 $ErrorActionPreference = "Stop"
-$installRoot = Join-Path $env:LOCALAPPDATA "Programs/Mozg"
-$dataRoot = Join-Path $env:LOCALAPPDATA "Mozg"
-$startMenuShortcut = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Mozg.lnk"
-$uninstallShortcut = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Mozg Remove.lnk"
-$startupShortcut = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup/Mozg.lnk"
+$installRoot = [IO.Path]::GetFullPath($PSScriptRoot)
+$startMenu = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs"
+$startupShortcut = Join-Path $startMenu "Startup/Mozg.lnk"
+$shortcuts = @(
+    (Join-Path $startMenu "Mozg.lnk"),
+    (Join-Path $startMenu "Mozg Remove.lnk"),
+    $startupShortcut
+)
 
-# Stop Mozg itself first.
 Get-Process -Name "Mozg" -ErrorAction SilentlyContinue | Stop-Process -Force
-
-# Also stop only bundled child runtimes whose executable path is inside the Mozg install folder.
 try {
-    $rootPrefix = [IO.Path]::GetFullPath($installRoot).TrimEnd('\') + '\'
-    $bundledProcesses = Get-CimInstance -ClassName Win32_Process -ErrorAction Stop |
-        Where-Object {
-            $_.ExecutablePath -and
-            $_.ExecutablePath.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)
-        }
-
-    foreach ($process in $bundledProcesses) {
-        try {
-            Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop
-            Write-Host "Остановлен процесс Mozg: $($process.Name) (PID $($process.ProcessId))"
-        }
-        catch {
-            Write-Warning "Не удалось остановить PID $($process.ProcessId): $($_.Exception.Message)"
-        }
+    $prefix = $installRoot.TrimEnd('\') + '\'
+    Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
+        $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object {
+        Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
     }
-}
-catch {
-    Write-Warning "Не удалось проверить дочерние процессы Mozg через WMI/CIM: $($_.Exception.Message)"
-}
+} catch { Write-Warning "Не удалось проверить все дочерние процессы: $($_.Exception.Message)" }
 
-Start-Sleep -Milliseconds 500
-
-foreach ($path in @($startMenuShortcut, $uninstallShortcut, $startupShortcut, $installRoot, $dataRoot)) {
-    if (Test-Path $path) {
-        Remove-Item $path -Recurse -Force
-        Write-Host "Удалено: $path"
-    }
+Start-Sleep -Milliseconds 700
+foreach ($path in $shortcuts) {
+    if (Test-Path $path) { Remove-Item $path -Force }
 }
-Write-Host "Mozg удалён: приложение, память, снимки экрана, кэш и все загруженные им модели."
+if (Test-Path $installRoot) {
+    Remove-Item $installRoot -Recurse -Force
+    Write-Host "Удалена папка Mozg и данные на внешнем накопителе: $installRoot"
+}
