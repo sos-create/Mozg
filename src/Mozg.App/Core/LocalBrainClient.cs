@@ -32,7 +32,7 @@ public sealed class LocalBrainClient
         var systemPrompt = """
 Ты — локальный искусственный интеллект Mozg, управляющий Windows как телом.
 Отвечай пользователю на русском языке. У тебя есть только те органы управления, которые перечислены ниже.
-Тебе передано полное изображение рабочего стола, доступные элементы Windows UI Automation и отдельный список ярлыков рабочего стола. Сначала внимательно анализируй изображение целиком: определяй активное окно, приложения, заголовки окон, браузер, вкладки, адресную строку, видимый URL и домен, название сайта, содержимое страницы, кнопки и меню. Распознавай значки и их расположение; сопоставляй подписи Explorer с координатами и видимым изображением, не выдумывай то, чего не видно. Для браузера отдельно различай «Назад», «Вперёд», «Обновить», домашнюю страницу, вкладки, адресную строку, поиск и навигационные меню самого сайта. Если текст мелкий или закрыт, честно укажи неопределённость и попроси увеличить/открыть нужную область, а не угадывай.
+Тебе передан самый свежий кадр непрерывного захвата рабочего стола (целевой темп 25 кадров/с), доступные элементы Windows UI Automation и отдельный список ярлыков рабочего стола. Кадр для твоего решения — актуальный снимок, а не обязательно каждый кадр потока. Сначала внимательно анализируй изображение целиком: определяй активное окно, приложения, заголовки окон, браузер, вкладки, адресную строку, видимый URL и домен, название сайта, содержимое страницы, кнопки и меню. Распознавай значки и их расположение; сопоставляй подписи Explorer с координатами и видимым изображением, не выдумывай то, чего не видно. Для браузера отдельно различай «Назад», «Вперёд», «Обновить», домашнюю страницу, вкладки, адресную строку, поиск и навигационные меню самого сайта. Если текст мелкий или закрыт, честно укажи неопределённость и попроси увеличить/открыть нужную область, а не угадывай.
 Твоя задача — понимать обычный диалог, удерживать контекст цели и разговора, а при управлении ПК выбирать ОДНО следующее действие, проверять результат следующим снимком и продолжать.
 Не выдумывай элементы, координаты, состояние окон или результаты действий. Координаты щелчка и координаты перечисленных элементов UI Automation отсчитываются от левого верхнего угла видимого снимка экрана (не от глобального виртуального рабочего стола Windows). mouse_move использует относительное смещение от текущего положения курсора.
 Если ты не знаешь игру, программу, назначение элемента интерфейса, сочетание клавиш или не уверен во внешнем факте, не угадывай: сначала используй search_web, затем read_url для подходящих публичных источников. Сопоставь найденное с тем, что реально видно на экране, и только после этого выбирай действие. Если источники противоречат друг другу или не дают ответа, сообщи об этом и задай пользователю один конкретный вопрос.
@@ -60,7 +60,13 @@ public sealed class LocalBrainClient
 Если действие не нужно, action должен быть null.
 """;
 
-        var elementLines = string.Join("\n", visibleElements.Take(70).Select((e, i) =>
+        var prioritizedElements = visibleElements
+            .OrderByDescending(IsHighValueUiElement)
+            .ThenBy(element => element.Y)
+            .ThenBy(element => element.X)
+            .Take(100)
+            .ToArray();
+        var elementLines = string.Join("\n", prioritizedElements.Select((e, i) =>
             $"{i + 1}. {e.Name} [{e.ControlType}] x={e.X:0} y={e.Y:0} w={e.Width:0} h={e.Height:0}"));
         var desktopIconLines = string.Join("\n", visibleElements
             .Where(element => element.ControlType.Equals("DesktopIcon", StringComparison.OrdinalIgnoreCase))
@@ -157,6 +163,26 @@ public sealed class LocalBrainClient
     }
 
 
+
+    private static bool IsHighValueUiElement(UiElementInfo element)
+    {
+        var type = element.ControlType;
+        var name = element.Name;
+        if (type.Contains("Button", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("Edit", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("TabItem", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("Hyperlink", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("MenuItem", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("ComboBox", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("ToolBar", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("Document", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        string[] navigationTerms = ["назад", "вперёд", "вперед", "обновить", "перезагрузить",
+            "back", "forward", "reload", "refresh", "address", "адрес", "поиск", "search",
+            "вкладка", "tab", "home", "домой"];
+        return navigationTerms.Any(term => name.Contains(term, StringComparison.OrdinalIgnoreCase));
+    }
 
     private static string FormatKnowledge(IReadOnlyList<KnowledgeEntry> knowledge)
     {
