@@ -121,9 +121,9 @@ public sealed class AgentCommandProcessor
         if (command.StartsWith("прокрути", StringComparison.OrdinalIgnoreCase) ||
             command.StartsWith("скролл", StringComparison.OrdinalIgnoreCase))
         {
-            var notches = command.Contains("вверх", StringComparison.OrdinalIgnoreCase) ? 4 : -4;
+            var upward = command.Contains("вверх", StringComparison.OrdinalIgnoreCase);
             var match = Regex.Match(command, @"(\d+)");
-            if (match.Success) notches *= Math.Clamp(int.Parse(match.Value), 1, 5);
+            var notches = (upward ? 1 : -1) * (match.Success ? Math.Clamp(int.Parse(match.Value), 1, 5) : 4);
             _input.Scroll(notches);
             LastActionChangedScreen = true;
             return notches < 0 ? "Прокрутил вниз." : "Прокрутил вверх.";
