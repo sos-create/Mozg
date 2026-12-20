@@ -1,0 +1,148 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using Mozg.Core;
+
+namespace Mozg.Platform;
+
+public sealed class LlamaRuntimeService : IAsyncDisposable
+{
+    private readonly ModelDownloadService _models;
+    private readonly SemaphoreSlim _startGate = new(1, 1);
+    private Process? _process;
+    private int _port;
+    private readonly HttpClient _healthClient = new() { Timeout = TimeSpan.FromSeconds(2) };
+
+    public LlamaRuntimeService(ModelDownloadService models) => _models = models;
+
+    public Uri ApiBaseUri => new($"http://127.0.0.1:{_port}/");
+    public bool IsProcessRunning => _process is { HasExited: false };
+    public string RuntimePath => Path.Combine(AppContext.BaseDirectory, "LlamaRuntime", "llama-server.exe");
+
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        await _startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (IsProcessRunning && await IsHealthyAsync(cancellationToken).ConfigureAwait(false))
+                return;
+
+            if (!_models.AreModelsInstalled)
+                throw new InvalidOperationException("Сначала скачай локальные модели Mozg.");
+            if (!File.Exists(RuntimePath))
+                throw new FileNotFoundException("В сборке Mozg не найден встроенный llama-server.exe.", RuntimePath);
+
+            StopProcess();
+            _port = ReserveLoopbackPort();
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = RuntimePath,
+                WorkingDirectory = Path.GetDirectoryName(RuntimePath)!,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+
+            startInfo.ArgumentList.Add("--model");
+            startInfo.ArgumentList.Add(_models.LanguageModelPath);
+            startInfo.ArgumentList.Add("--mmproj");
+            startInfo.ArgumentList.Add(_models.VisionProjectorPath);
+            startInfo.ArgumentList.Add("--host");
+            startInfo.ArgumentList.Add("127.0.0.1");
+            startInfo.ArgumentList.Add("--port");
+            startInfo.ArgumentList.Add(_port.ToString());
+            startInfo.ArgumentList.Add("--alias");
+            startInfo.ArgumentList.Add("mozg-local");
+            startInfo.ArgumentList.Add("--ctx-size");
+            startInfo.ArgumentList.Add("8192");
+            startInfo.ArgumentList.Add("--threads");
+            startInfo.ArgumentList.Add(Math.Max(2, Environment.ProcessorCount - 1).ToString());
+            startInfo.ArgumentList.Add("--n-gpu-layers");
+            startInfo.ArgumentList.Add("0");
+            startInfo.ArgumentList.Add("--jinja");
+            startInfo.ArgumentList.Add("--no-webui");
+
+            _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+            _process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) WriteRuntimeLog(e.Data); };
+            _process.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) WriteRuntimeLog(e.Data); };
+
+            if (!_process.Start())
+                throw new InvalidOperationException("Windows не запустила локальный AI-движок.");
+
+            _process.BeginOutputReadLine();
+            _process.BeginErrorReadLine();
+
+            var deadline = DateTime.UtcNow.AddMinutes(4);
+            while (DateTime.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_process.HasExited)
+                    throw new InvalidOperationException($"Локальный AI-движок завершился с кодом {_process.ExitCode}. Проверь Logs/llama-runtime.log.");
+                if (await IsHealthyAsync(cancellationToken).ConfigureAwait(false))
+                    return;
+                await Task.Delay(750, cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new TimeoutException("Локальная модель не успела загрузиться за 4 минуты. Проверь Logs/llama-runtime.log.");
+        }
+        finally
+        {
+            _startGate.Release();
+        }
+    }
+
+    public async Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default)
+    {
+        if (_port <= 0) return false;
+        try
+        {
+            using var response = await _healthClient.GetAsync(new Uri(ApiBaseUri, "health"), cancellationToken).ConfigureAwait(false);
+            return response.StatusCode == HttpStatusCode.OK;
+        }
+        catch (HttpRequestException) { return false; }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _startGate.WaitAsync().ConfigureAwait(false);
+        try { StopProcess(); }
+        finally { _startGate.Release(); _startGate.Dispose(); _healthClient.Dispose(); }
+    }
+
+    private void StopProcess()
+    {
+        try
+        {
+            if (_process is { HasExited: false })
+                _process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException) { }
+        catch (System.ComponentModel.Win32Exception) { }
+        finally
+        {
+            _process?.Dispose();
+            _process = null;
+        }
+    }
+
+    private static int ReserveLoopbackPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static void WriteRuntimeLog(string line)
+    {
+        try
+        {
+            var path = Path.Combine(AppPaths.Logs, "llama-runtime.log");
+            File.AppendAllText(path, $"[{DateTimeOffset.Now:O}] {line}{Environment.NewLine}");
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}
