@@ -126,7 +126,7 @@ public partial class MainWindow : Window
 
         InstallBrainButton.IsEnabled = false;
         InstallBrainButton.Content = "Подготовка…";
-        StatusText.Text = "Скачиваю модели (около 1,7 ГБ)…";
+        StatusText.Text = "Скачиваю модели (около 2,43 ГБ)…";
         BrainStatusText.Text = "Загрузка локальных моделей";
 
         try
@@ -162,7 +162,7 @@ public partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             InstallBrainButton.IsEnabled = true;
-            InstallBrainButton.Content = "Скачать мозг (~1,7 ГБ)";
+            InstallBrainButton.Content = "Скачать мозг (~2,43 ГБ)";
             BrainStatusText.Text = "Загрузка остановлена; частично скачанные файлы сохранены для продолжения.";
             StatusText.Text = "Загрузка локальных моделей отменена";
             ResultText.Text = "Остановлено. При следующей загрузке Mozg продолжит с сохранённых временных файлов.";

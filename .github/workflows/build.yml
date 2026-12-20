@@ -140,7 +140,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/MozgModelSmoke
-          key: mozg-qwen3vl2b-whisper-base-d38d39f5-0b364b56
+          key: mozg-ggmlorg-qwen3vl2b-q8-ea6a110-whisper-base-0b364b56
 
       - name: Download and verify local model smoke fixtures
         shell: pwsh
@@ -149,14 +149,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
           $assets = @(
             @{
-              Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
-              Url = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/d38d39f5972e27cd58023f9b1e9f994b0c85ca47/Qwen3VL-2B-Instruct-Q4_K_M.gguf?download=true"
-              Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+              Name = "Qwen3-VL-2B-Instruct-Q8_0.gguf"
+              Url = "https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/ea6a11058182570be6436b9a2e4ee7f7b49f908d/Qwen3-VL-2B-Instruct-Q8_0.gguf?download=true"
+              Sha256 = "b7802e29f71e9a5b5e3f83f613df898a2204342dcea71a231ea501d481813c39"
             },
             @{
-              Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
-              Url = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/d38d39f5972e27cd58023f9b1e9f994b0c85ca47/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf?download=true"
-              Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
+              Name = "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"
+              Url = "https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/ea6a11058182570be6436b9a2e4ee7f7b49f908d/mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf?download=true"
+              Sha256 = "69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b"
             },
             @{
               Name = "ggml-base.bin"
@@ -218,8 +218,8 @@ jobs:
           }
           $serverExe = Join-Path $runtime "llama-server.exe"
           $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
-          $model = Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
-          $mmproj = Join-Path $modelDir "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+          $model = Join-Path $modelDir "Qwen3-VL-2B-Instruct-Q8_0.gguf"
+          $mmproj = Join-Path $modelDir "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"
           $port = 39127
           $baseUrl = "http://127.0.0.1:$port/"
           $server = $null
