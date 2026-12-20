@@ -111,8 +111,7 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="MOZG" FontSize="27" FontWeight="Bold" Foreground="#FFF1F7FF"
-                                   CharacterSpacing="180"/>
+                        <TextBlock Text="MOZG" FontSize="27" FontWeight="Bold" Foreground="#FFF1F7FF"/>
                         <TextBlock Text="LOCAL DESKTOP INTELLIGENCE  /  PRIVATE SYSTEM"
                                    FontSize="10" Foreground="#FF7F9DBA" Margin="1,2,0,0"/>
                     </StackPanel>
@@ -155,7 +154,7 @@
                             <DockPanel Margin="0,0,0,14">
                                 <StackPanel>
                                     <TextBlock Text="ОТВЕТ MOZG" FontSize="11" FontWeight="Bold"
-                                               Foreground="#FF77CFFF" CharacterSpacing="100"/>
+                                               Foreground="#FF77CFFF"/>
                                     <TextBlock Text="Текущий диалог и результат последнего действия"
                                                FontSize="11" Foreground="#FF7893AE" Margin="0,4,0,0"/>
                                 </StackPanel>
@@ -189,7 +188,7 @@
                             <DockPanel Margin="0,0,0,10">
                                 <StackPanel>
                                     <TextBlock Text="ЖУРНАЛ СОБЫТИЙ" FontSize="11" FontWeight="Bold"
-                                               Foreground="#FF77CFFF" CharacterSpacing="90"/>
+                                               Foreground="#FF77CFFF"/>
                                     <TextBlock Text="Ошибки, распознавание речи и системные сообщения"
                                                FontSize="10" Foreground="#FF7893AE" Margin="0,4,0,0"/>
                                 </StackPanel>
@@ -220,7 +219,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="КОМАНДА" FontSize="10" FontWeight="Bold"
-                                           Foreground="#FF77CFFF" CharacterSpacing="90" Margin="1,0,0,6"/>
+                                           Foreground="#FF77CFFF" Margin="1,0,0,6"/>
                                 <TextBox x:Name="CommandBox" Style="{StaticResource TextBoxStyle}"
                                          MinHeight="42" MaxHeight="90" AcceptsReturn="True"
                                          TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
@@ -248,7 +247,7 @@
 
                         <StackPanel Grid.Row="0">
                             <TextBlock Text="ПАНЕЛЬ УПРАВЛЕНИЯ" FontSize="11" FontWeight="Bold"
-                                       Foreground="#FF77CFFF" CharacterSpacing="80"/>
+                                       Foreground="#FF77CFFF"/>
                             <TextBlock Text="Состояние и питание агента" FontSize="10"
                                        Foreground="#FF7893AE" Margin="0,4,0,0"/>
                         </StackPanel>
@@ -258,7 +257,7 @@
                                 Padding="13">
                             <StackPanel>
                                 <TextBlock Text="ТЕКУЩИЙ СТАТУС" FontSize="9" Foreground="#FF718DA9"
-                                           FontWeight="Bold" CharacterSpacing="80"/>
+                                           FontWeight="Bold"/>
                                 <TextBlock x:Name="AppStateText" Text="ПРИЛОЖЕНИЕ ВЫКЛЮЧЕНО"
                                            Foreground="#FFB6C7D9" FontSize="13" FontWeight="Bold"
                                            Margin="0,8,0,3" TextWrapping="Wrap"/>
@@ -279,7 +278,7 @@
                                 BorderThickness="1" Padding="12">
                             <StackPanel>
                                 <TextBlock Text="МИКРОФОН" FontSize="9" Foreground="#FF718DA9"
-                                           FontWeight="Bold" CharacterSpacing="80"/>
+                                           FontWeight="Bold"/>
                                 <TextBlock x:Name="MicrophoneStatusText" Text="Не используется"
                                            Foreground="#FFB8C9DA" FontSize="11" Margin="0,5,0,0"
                                            TextWrapping="Wrap"/>
@@ -313,7 +312,7 @@
                                 </Grid.RowDefinitions>
                                 <DockPanel Margin="0,0,0,8">
                                     <TextBlock Text="ЭКРАН" FontSize="9" FontWeight="Bold"
-                                               Foreground="#FF77CFFF" CharacterSpacing="90"/>
+                                               Foreground="#FF77CFFF"/>
                                     <TextBlock x:Name="ScreenMeta" DockPanel.Dock="Right"
                                                Foreground="#FF7893AE" FontSize="9"/>
                                 </DockPanel>
@@ -330,7 +329,7 @@
                         </Border>
 
                         <TextBlock Grid.Row="7" Text="VOICE OUTPUT: DISABLED  /  LOCAL PROCESSING"
-                                   Foreground="#FF607D98" FontSize="8" CharacterSpacing="35"
+                                   Foreground="#FF607D98" FontSize="8"
                                    Margin="1,12,0,0" TextWrapping="Wrap"/>
                     </Grid>
                 </Border>

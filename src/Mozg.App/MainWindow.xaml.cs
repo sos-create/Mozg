@@ -48,7 +48,7 @@ public partial class MainWindow : Window
         _runtime.LogMessage += (message, isError) =>
         {
             if (_closing) return;
-            Dispatcher.BeginInvoke(() => AppendLog(message, isError));
+            Dispatcher.InvokeAsync(() => AppendLog(message, isError));
         };
         var webResearch = new WebResearchService();
         var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation, _screenCapture, webResearch);
@@ -456,6 +456,12 @@ public partial class MainWindow : Window
 
     private async Task RefreshScreenAsync()
     {
+        if (!_applicationEnabled)
+        {
+            StatusText.Text = "ВКЛЮЧИ MOZG ДЛЯ ЗАХВАТА ЭКРАНА";
+            return;
+        }
+
         try
         {
             StatusText.Text = "Получаю изображение экрана…";
