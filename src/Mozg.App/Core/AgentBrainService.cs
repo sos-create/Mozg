@@ -43,6 +43,12 @@ public sealed class AgentBrainService
         await _memory.AppendAsync("user", userGoal, cancellationToken).ConfigureAwait(false);
 
         var pending = await _pendingTasks.LoadAsync(cancellationToken).ConfigureAwait(false);
+        if (pending is not null &&
+            !string.Equals(pending.Goal, userGoal, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Есть незавершённая задача: «{pending.Goal}». Сначала продолжи её кнопкой «Продолжить задачу» или удали сохранённую задачу через отдельную команду.";
+        }
+
         var isResuming = pending is not null &&
             string.Equals(pending.Goal, userGoal, StringComparison.OrdinalIgnoreCase);
         var startedAt = isResuming ? pending!.StartedAt : DateTimeOffset.Now;
