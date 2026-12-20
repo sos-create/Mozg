@@ -2,6 +2,8 @@
 
 ## Поддерживаемая сборка
 
+Workflow использует версии GitHub Actions с поддержкой Node.js 24: checkout v7, setup-dotnet v6, cache v6, upload-artifact v7 и softprops/action-gh-release v3. Публикация заменяет ZIP с тем же именем в существующем prerelease, чтобы повторная сборка не оставляла старый файл под прежней ссылкой.
+
 Основной способ получить проверенный Windows-комплект — GitHub Actions workflow `.github/workflows/build.yml`. Он работает на Windows x64 и фиксирует версии нативных компонентов:
 
 - llama.cpp b13504 — официальный Windows x64 CPU runtime, скачанный из GitHub Release и сверенный по SHA-256;
