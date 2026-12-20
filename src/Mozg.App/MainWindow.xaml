@@ -15,7 +15,7 @@
                 <TextBlock Text="Локальное управление компьютером" FontSize="12" Foreground="#FF9AA8BA"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="InstallBrainButton" Content="Загрузить мозг (~1,6 ГБ)" Click="InstallBrain_Click" Padding="16,9" Margin="4" Background="#FF356FD1" Foreground="White" BorderThickness="0"/>
+                <Button x:Name="InstallBrainButton" Content="Загрузить мозг (~1,7 ГБ)" Click="InstallBrain_Click" Padding="16,9" Margin="4" Background="#FF356FD1" Foreground="White" BorderThickness="0"/>
                 <Button Content="Обновить экран" Click="Refresh_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
                 <Button Content="Список окон" Click="Windows_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
                 <Button Content="Стоп" Click="Stop_Click" Padding="16,9" Margin="4" Background="#FF633B42" Foreground="White" BorderThickness="0"/>
@@ -49,6 +49,11 @@
                              FontSize="14" Padding="10" Background="#FF0F151D" Foreground="#FFE8EDF5" BorderBrush="#FF3A485B" KeyDown="CommandBox_KeyDown"/>
                     <StackPanel Grid.Row="2" Margin="0,12,0,12">
                         <Button Content="Выполнить команду" Click="Execute_Click" Padding="12,11" Background="#FF356FD1" Foreground="White" BorderThickness="0" FontWeight="SemiBold"/>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="Говорить (8 секунд)" Click="Microphone_Click" Padding="10,9" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
+                            <Button Grid.Column="2" Content="Озвучить ответ" Click="Speak_Click" Padding="10,9" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
+                        </Grid>
                         <TextBlock Text="Поддерживаемые команды" FontWeight="SemiBold" Margin="0,16,0,7"/>
                         <TextBlock Foreground="#FFB5C0CF" TextWrapping="Wrap" FontSize="12">• открой блокнот / калькулятор / проводник
                             <LineBreak/>• напечатай Привет!
