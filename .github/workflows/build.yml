@@ -25,6 +25,39 @@ jobs:
         run: |
           git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp.git external/llama.cpp
           git -C external/llama.cpp rev-parse HEAD
+      - name: Checkout Whisper speech engine
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git external/whisper.cpp
+          git -C external/whisper.cpp rev-parse HEAD
+
+      - name: Configure Whisper speech engine
+        shell: pwsh
+        run: cmake -S external/whisper.cpp -B external/whisper.cpp/build -A x64 -DWHISPER_BUILD_IS_DEV=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF -DWHISPER_CURL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
+
+      - name: Build whisper-cli
+        shell: pwsh
+        run: |
+          cmake --build external/whisper.cpp/build --config Release --target whisper-cli --parallel
+          if ($LASTEXITCODE -ne 0) { throw "whisper-cli build failed" }
+          $exe = Get-ChildItem external/whisper.cpp/build -Filter "whisper-cli.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "whisper-cli.exe not found after build" }
+          & $exe.FullName --help
+          if ($LASTEXITCODE -ne 0) { throw "whisper-cli smoke test failed" }
+
+      - name: Stage native speech engine
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem external/whisper.cpp/build -Filter "whisper-cli.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "whisper-cli.exe missing from build output" }
+          $target = Join-Path $PWD "artifacts/native/SpeechRuntime"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item $exe.FullName (Join-Path $target "whisper-cli.exe") -Force
+          Get-ChildItem (Join-Path $PWD "external/whisper.cpp/build") -Filter "*.dll" -File -Recurse |
+            Copy-Item -Destination $target -Force
+          Write-Host "Speech runtime files:"
+          Get-ChildItem $target | Select-Object Name, Length
+
       - name: Configure native inference engine
         shell: pwsh
         run: cmake -S external/llama.cpp -B external/llama.cpp/build -A x64 -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_CURL=OFF -DLLAMA_SUBPROCESS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
@@ -33,16 +66,20 @@ jobs:
         run: |
           cmake --build external/llama.cpp/build --config Release --target llama-server --parallel
           if ($LASTEXITCODE -ne 0) { throw "llama-server build failed" }
-          & external/llama.cpp/build/bin/llama-server.exe --version
+          $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "llama-server.exe not found after build" }
+          & $exe.FullName --version
           if ($LASTEXITCODE -ne 0) { throw "llama-server smoke test failed" }
       - name: Stage native inference engine
         shell: pwsh
         run: |
-          $source = Join-Path $PWD "external/llama.cpp/build/bin"
+          $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "llama-server.exe missing from build output" }
           $target = Join-Path $PWD "artifacts/native/LlamaRuntime"
           New-Item -ItemType Directory -Force -Path $target | Out-Null
-          Copy-Item (Join-Path $source "llama-server.exe") $target -Force
-          Get-ChildItem $source -Filter "*.dll" -File | Copy-Item -Destination $target -Force
+          Copy-Item $exe.FullName (Join-Path $target "llama-server.exe") -Force
+          Get-ChildItem (Join-Path $PWD "external/llama.cpp/build") -Filter "*.dll" -File -Recurse |
+            Copy-Item -Destination $target -Force
           if (-not (Test-Path (Join-Path $target "llama-server.exe"))) { throw "llama-server.exe missing from staged runtime" }
           Write-Host "Native runtime files:"
           Get-ChildItem $target | Select-Object Name, Length
