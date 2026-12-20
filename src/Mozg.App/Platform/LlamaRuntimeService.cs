@@ -17,6 +17,7 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
 
     public Uri ApiBaseUri => new($"http://127.0.0.1:{_port}/");
     public bool IsProcessRunning => _process is { HasExited: false };
+    public bool UsingCpuFallback { get; private set; }
     public string RuntimePath => Path.Combine(AppContext.BaseDirectory, "LlamaRuntime", "llama-server.exe");
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -34,64 +35,34 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
 
             StopProcess();
             _port = ReserveLoopbackPort();
+            UsingCpuFallback = false;
 
-            var startInfo = new ProcessStartInfo
+            try
             {
-                FileName = RuntimePath,
-                WorkingDirectory = Path.GetDirectoryName(RuntimePath)!,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-
-            startInfo.ArgumentList.Add("--model");
-            startInfo.ArgumentList.Add(_models.LanguageModelPath);
-            startInfo.ArgumentList.Add("--mmproj");
-            startInfo.ArgumentList.Add(_models.VisionProjectorPath);
-            startInfo.ArgumentList.Add("--host");
-            startInfo.ArgumentList.Add("127.0.0.1");
-            startInfo.ArgumentList.Add("--port");
-            startInfo.ArgumentList.Add(_port.ToString());
-            startInfo.ArgumentList.Add("--alias");
-            startInfo.ArgumentList.Add("mozg-local");
-            startInfo.ArgumentList.Add("--ctx-size");
-            startInfo.ArgumentList.Add("4096");
-            startInfo.ArgumentList.Add("--batch-size");
-            startInfo.ArgumentList.Add("512");
-            startInfo.ArgumentList.Add("--ubatch-size");
-            startInfo.ArgumentList.Add("128");
-            startInfo.ArgumentList.Add("--image-max-tokens");
-            startInfo.ArgumentList.Add("256");
-            startInfo.ArgumentList.Add("--threads");
-            startInfo.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount - 1, 2, 8).ToString());
-            startInfo.ArgumentList.Add("--n-gpu-layers");
-            startInfo.ArgumentList.Add("auto");
-            startInfo.ArgumentList.Add("--jinja");
-            startInfo.ArgumentList.Add("--no-webui");
-
-            _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-            _process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) WriteRuntimeLog(e.Data); };
-            _process.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) WriteRuntimeLog(e.Data); };
-
-            if (!_process.Start())
-                throw new InvalidOperationException("Windows не запустила локальный AI-движок.");
-
-            _process.BeginOutputReadLine();
-            _process.BeginErrorReadLine();
-
-            var deadline = DateTime.UtcNow.AddMinutes(4);
-            while (DateTime.UtcNow < deadline)
+                await StartServerAsync(useGpuAuto: true, cancellationToken).ConfigureAwait(false);
+                WriteRuntimeLog("Local model server started with automatic Vulkan/GPU offload selection.");
+            }
+            catch (Exception gpuError) when (gpuError is InvalidOperationException or TimeoutException)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (_process.HasExited)
-                    throw new InvalidOperationException($"Локальный AI-движок завершился с кодом {_process.ExitCode}. Проверь Logs/llama-runtime.log.");
-                if (await IsHealthyAsync(cancellationToken).ConfigureAwait(false))
-                    return;
-                await Task.Delay(750, cancellationToken).ConfigureAwait(false);
-            }
+                StopProcess();
 
-            throw new TimeoutException("Локальная модель не успела загрузиться за 4 минуты. Проверь Logs/llama-runtime.log.");
+                WriteRuntimeLog($"GPU/Vulkan startup failed; retrying with CPU-only mode. Reason: {gpuError.Message}");
+                try
+                {
+                    await StartServerAsync(useGpuAuto: false, cancellationToken).ConfigureAwait(false);
+                    UsingCpuFallback = true;
+                    WriteRuntimeLog("Local model server started in CPU fallback mode.");
+                }
+                catch (Exception cpuError)
+                {
+                    StopProcess();
+                    throw new AggregateException(
+                        "Не удалось запустить локальную модель ни через GPU/Vulkan, ни в CPU-режиме. Проверь Logs/llama-runtime.log и драйвер видеокарты.",
+                        gpuError,
+                        cpuError);
+                }
+            }
         }
         finally
         {
@@ -99,12 +70,86 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         }
     }
 
+    private async Task StartServerAsync(bool useGpuAuto, CancellationToken cancellationToken)
+    {
+        StopProcess();
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = RuntimePath,
+            WorkingDirectory = Path.GetDirectoryName(RuntimePath)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        startInfo.ArgumentList.Add("--model");
+        startInfo.ArgumentList.Add(_models.LanguageModelPath);
+        startInfo.ArgumentList.Add("--mmproj");
+        startInfo.ArgumentList.Add(_models.VisionProjectorPath);
+        startInfo.ArgumentList.Add("--host");
+        startInfo.ArgumentList.Add("127.0.0.1");
+        startInfo.ArgumentList.Add("--port");
+        startInfo.ArgumentList.Add(_port.ToString());
+        startInfo.ArgumentList.Add("--alias");
+        startInfo.ArgumentList.Add("mozg-local");
+        startInfo.ArgumentList.Add("--ctx-size");
+        startInfo.ArgumentList.Add("4096");
+        startInfo.ArgumentList.Add("--batch-size");
+        startInfo.ArgumentList.Add("512");
+        startInfo.ArgumentList.Add("--ubatch-size");
+        startInfo.ArgumentList.Add("128");
+        startInfo.ArgumentList.Add("--image-max-tokens");
+        startInfo.ArgumentList.Add("256");
+        startInfo.ArgumentList.Add("--threads");
+        startInfo.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount - 1, 2, 8).ToString());
+        startInfo.ArgumentList.Add("--n-gpu-layers");
+        startInfo.ArgumentList.Add(useGpuAuto ? "auto" : "0");
+        startInfo.ArgumentList.Add("--jinja");
+        startInfo.ArgumentList.Add("--no-webui");
+
+        _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+        _process.ErrorDataReceived += (_, e) =>
+        {
+            if (!string.IsNullOrWhiteSpace(e.Data)) WriteRuntimeLog(e.Data);
+        };
+        _process.OutputDataReceived += (_, e) =>
+        {
+            if (!string.IsNullOrWhiteSpace(e.Data)) WriteRuntimeLog(e.Data);
+        };
+
+        if (!_process.Start())
+            throw new InvalidOperationException("Windows не запустила локальный AI-движок.");
+
+        _process.BeginOutputReadLine();
+        _process.BeginErrorReadLine();
+
+        var deadline = DateTime.UtcNow.AddMinutes(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (_process.HasExited)
+                throw new InvalidOperationException(
+                    $"Локальный AI-движок завершился с кодом {_process.ExitCode}. Проверь Logs/llama-runtime.log.");
+
+            if (await IsHealthyAsync(cancellationToken).ConfigureAwait(false))
+                return;
+
+            await Task.Delay(750, cancellationToken).ConfigureAwait(false);
+        }
+
+        throw new TimeoutException("Локальная модель не успела загрузиться за 5 минут.");
+    }
+
     public async Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default)
     {
         if (_port <= 0) return false;
         try
         {
-            using var response = await _healthClient.GetAsync(new Uri(ApiBaseUri, "health"), cancellationToken).ConfigureAwait(false);
+            using var response = await _healthClient.GetAsync(
+                new Uri(ApiBaseUri, "health"), cancellationToken).ConfigureAwait(false);
             return response.StatusCode == HttpStatusCode.OK;
         }
         catch (HttpRequestException) { return false; }
@@ -115,7 +160,12 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
     {
         await _startGate.WaitAsync().ConfigureAwait(false);
         try { StopProcess(); }
-        finally { _startGate.Release(); _startGate.Dispose(); _healthClient.Dispose(); }
+        finally
+        {
+            _startGate.Release();
+            _startGate.Dispose();
+            _healthClient.Dispose();
+        }
     }
 
     private void StopProcess()
