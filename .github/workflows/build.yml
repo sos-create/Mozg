@@ -7,6 +7,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: moz-build-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -14,13 +18,118 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Checkout
+      - name: Checkout Mozg
         uses: actions/checkout@v4
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Build
+      - name: Checkout llama.cpp engine
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp.git external/llama.cpp
+          git -C external/llama.cpp rev-parse HEAD
+      - name: Checkout Whisper speech engine
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git external/whisper.cpp
+          git -C external/whisper.cpp rev-parse HEAD
+
+      - name: Configure Whisper speech engine
+        shell: pwsh
+        run: cmake -S external/whisper.cpp -B external/whisper.cpp/build -A x64 -DWHISPER_BUILD_IS_DEV=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF -DWHISPER_CURL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
+
+      - name: Build whisper-cli
+        shell: pwsh
+        run: |
+          cmake --build external/whisper.cpp/build --config Release --target whisper-cli --parallel
+          if ($LASTEXITCODE -ne 0) { throw "whisper-cli build failed" }
+          $exe = Get-ChildItem external/whisper.cpp/build -Filter "whisper-cli.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "whisper-cli.exe not found after build" }
+          & $exe.FullName --help
+          if ($LASTEXITCODE -ne 0) { throw "whisper-cli smoke test failed" }
+
+      - name: Stage native speech engine
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem external/whisper.cpp/build -Filter "whisper-cli.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "whisper-cli.exe missing from build output" }
+          $target = Join-Path $PWD "artifacts/native/SpeechRuntime"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item $exe.FullName (Join-Path $target "whisper-cli.exe") -Force
+          Get-ChildItem (Join-Path $PWD "external/whisper.cpp/build") -Filter "*.dll" -File -Recurse |
+            Copy-Item -Destination $target -Force
+          Write-Host "Speech runtime files:"
+          Get-ChildItem $target | Select-Object Name, Length
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $version = "1.4.370.0"
+          $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$version.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $process = Start-Process -FilePath $installer -ArgumentList @("install", "--accept-licenses", "--default-answer", "--confirm-command") -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0) { throw "Vulkan SDK installer failed with exit code $($process.ExitCode)" }
+          $sdk = "C:\VulkanSDK\$version"
+          if (-not (Test-Path (Join-Path $sdk "Include/vulkan/vulkan.h"))) { throw "Vulkan headers not found at $sdk" }
+          if (-not (Test-Path (Join-Path $sdk "Lib/vulkan-1.lib"))) { throw "Vulkan loader import library not found at $sdk" }
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=$sdk"
+          Add-Content $env:GITHUB_PATH (Join-Path $sdk "Bin")
+          Write-Host "Vulkan SDK installed: $sdk"
+
+      - name: Configure native inference engine
+        shell: pwsh
+        run: cmake -S external/llama.cpp -B external/llama.cpp/build -A x64 -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_CURL=OFF -DLLAMA_SUBPROCESS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON
+      - name: Build llama-server
+        shell: pwsh
+        run: |
+          cmake --build external/llama.cpp/build --config Release --target llama-server --parallel
+          if ($LASTEXITCODE -ne 0) { throw "llama-server build failed" }
+          $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "llama-server.exe not found after build" }
+          & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw "llama-server smoke test failed" }
+      - name: Stage native inference engine
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "llama-server.exe missing from build output" }
+          $target = Join-Path $PWD "artifacts/native/LlamaRuntime"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item $exe.FullName (Join-Path $target "llama-server.exe") -Force
+          Get-ChildItem (Join-Path $PWD "external/llama.cpp/build") -Filter "*.dll" -File -Recurse |
+            Copy-Item -Destination $target -Force
+          if (-not (Test-Path (Join-Path $target "llama-server.exe"))) { throw "llama-server.exe missing from staged runtime" }
+          Write-Host "Native runtime files:"
+          Get-ChildItem $target | Select-Object Name, Length
+      - name: Configure native camera module
+        shell: pwsh
+        run: cmake -S native/MozgCamera -B native/MozgCamera/build -A x64
+
+      - name: Build native camera module and smoke test
+        shell: pwsh
+        run: |
+          cmake --build native/MozgCamera/build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "MozgCamera native build failed" }
+          $cameraDll = Get-ChildItem native/MozgCamera/build -Filter "MozgCamera.dll" -File -Recurse | Select-Object -First 1
+          $smokeExe = Get-ChildItem native/MozgCamera/build -Filter "MozgCameraSmokeTest.exe" -File -Recurse | Select-Object -First 1
+          if (-not $cameraDll) { throw "MozgCamera.dll not found after build" }
+          if (-not $smokeExe) { throw "MozgCameraSmokeTest.exe not found after build" }
+          $cameraOutput = Join-Path $PWD "artifacts/native/CameraRuntime"
+          New-Item -ItemType Directory -Force -Path $cameraOutput | Out-Null
+          Copy-Item $cameraDll.FullName $cameraOutput -Force
+          $nativeDir = $cameraDll.Directory.FullName
+          Get-ChildItem $nativeDir -Filter "*.dll" -File | Copy-Item -Destination $cameraOutput -Force
+          Copy-Item $smokeExe.FullName (Join-Path $cameraOutput "MozgCameraSmokeTest.exe") -Force
+          Push-Location $cameraOutput
+          try {
+            & .\MozgCameraSmokeTest.exe
+            if ($LASTEXITCODE -ne 0) { throw "MozgCamera DLL smoke test failed" }
+          }
+          finally { Pop-Location }
+
+      - name: Build Mozg
         run: dotnet build src/Mozg.App/Mozg.App.csproj -c Release
       - name: Publish self-contained Windows x64
         shell: pwsh
