@@ -46,7 +46,7 @@ public sealed class AgentBrainService
         if (pending is not null &&
             !string.Equals(pending.Goal, userGoal, StringComparison.OrdinalIgnoreCase))
         {
-            return $"Есть незавершённая задача: «{pending.Goal}». Сначала продолжи её кнопкой «Продолжить задачу» или удали сохранённую задачу через отдельную команду.";
+            return $"Есть незавершённая задача: «{pending.Goal}». Сначала продолжи её кнопкой «Продолжить задачу». Новая команда не заменит сохранённую цель.";
         }
 
         var isResuming = pending is not null &&
