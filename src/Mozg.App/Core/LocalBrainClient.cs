@@ -18,6 +18,7 @@ public sealed class LocalBrainClient
         string screenshotPath,
         IReadOnlyList<UiElementInfo> visibleElements,
         IReadOnlyList<MemoryEntry> recentMemory,
+        IReadOnlyList<LearnedSkill> relevantSkills,
         CancellationToken cancellationToken = default)
     {
         if (!await _runtime.IsHealthyAsync(cancellationToken).ConfigureAwait(false))
@@ -89,7 +90,7 @@ public sealed class LocalBrainClient
                     role = "user",
                     content = new object[]
                     {
-                        new { type = "text", text = userPrompt },
+                        new { type = "text", text = userPrompt + "\\n\\nПохожие ранее успешные навыки:\\n" + FormatSkills(relevantSkills) },
                         new { type = "image_url", image_url = new { url = $"data:image/png;base64,{imageData}" } }
                     }
                 }
@@ -125,6 +126,15 @@ public sealed class LocalBrainClient
         {
             throw new InvalidDataException($"Модель вернула некорректный JSON: {Trim(content, 800)}", ex);
         }
+    }
+
+
+    private static string FormatSkills(IReadOnlyList<LearnedSkill> skills)
+    {
+        if (skills.Count == 0) return "(подходящих сохранённых навыков пока нет)";
+        return string.Join("\\n\\n", skills.Select((skill, index) =>
+            $"{index + 1}. Цель: {skill.Goal} (успешных применений: {skill.SuccessfulUses})\\n" +
+            string.Join("\\n", skill.Actions.Select((action, step) => $"   {step + 1}) {action}"))));
     }
 
     private static string ExtractJson(string content)

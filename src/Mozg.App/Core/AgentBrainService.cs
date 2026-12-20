@@ -9,17 +9,19 @@ public sealed class AgentBrainService
     private readonly UiAutomationService _uiAutomation;
     private readonly BrainActionExecutor _actions;
     private readonly AgentMemoryStore _memory;
+    private readonly SkillStore _skills;
 
     public bool LastActionChangedScreen { get; private set; }
 
     public AgentBrainService(LocalBrainClient brain, ScreenCaptureService screenCapture,
-        UiAutomationService uiAutomation, BrainActionExecutor actions, AgentMemoryStore memory)
+        UiAutomationService uiAutomation, BrainActionExecutor actions, AgentMemoryStore memory, SkillStore skills)
     {
         _brain = brain;
         _screenCapture = screenCapture;
         _uiAutomation = uiAutomation;
         _actions = actions;
         _memory = memory;
+        _skills = skills;
     }
 
     public async Task<string> RunTaskAsync(
@@ -31,6 +33,11 @@ public sealed class AgentBrainService
         await _memory.AppendAsync("user", userGoal, cancellationToken).ConfigureAwait(false);
 
         var previousResult = "Это первый шаг; действий ещё не было.";
+        var successfulActionHistory = new List<string>();
+        var relevantSkills = await _skills.FindRelevantAsync(userGoal, 3, cancellationToken).ConfigureAwait(false);
+        if (relevantSkills.Count > 0)
+            progress?.Report($"Нашёл {relevantSkills.Count} похожих сохранённых навыка(ов)…");
+
         for (var step = 1; step <= 8; step++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -41,13 +48,18 @@ public sealed class AgentBrainService
             var memories = await _memory.ReadRecentAsync(10, cancellationToken).ConfigureAwait(false);
 
             var decision = await _brain.DecideAsync(
-                userGoal, step, previousResult, capture.FilePath, elements, memories, cancellationToken).ConfigureAwait(false);
+                userGoal, step, previousResult, capture.FilePath, elements, memories, relevantSkills, cancellationToken).ConfigureAwait(false);
 
             if (decision.Done || decision.Action is null)
             {
                 var final = string.IsNullOrWhiteSpace(decision.Say)
                     ? "Модель завершила задачу, новых действий не предложено."
                     : decision.Say.Trim();
+                if (step > 1 && successfulActionHistory.Count > 0 && decision.Done)
+                {
+                    await _skills.SaveSuccessfulAsync(userGoal, successfulActionHistory, cancellationToken).ConfigureAwait(false);
+                    await _memory.AppendAsync("skill-learned", $"Сохранён успешный навык для задачи: {userGoal}", cancellationToken).ConfigureAwait(false);
+                }
                 await _memory.AppendAsync("assistant", final, cancellationToken).ConfigureAwait(false);
                 LastActionChangedScreen = step > 1;
                 return final;
@@ -57,6 +69,7 @@ public sealed class AgentBrainService
             progress?.Report($"Шаг {step}/8: {DescribeAction(action)}");
             previousResult = await _actions.ExecuteAsync(action, cancellationToken).ConfigureAwait(false);
             await _memory.AppendAsync("action", $"{DescribeAction(action)} -> {previousResult}", cancellationToken).ConfigureAwait(false);
+            successfulActionHistory.Add($"{DescribeAction(action)}; результат: {previousResult}");
             LastActionChangedScreen = true;
 
             if (!string.IsNullOrWhiteSpace(decision.Say))

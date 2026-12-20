@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private readonly WindowService _windows = new();
     private readonly UiAutomationService _uiAutomation = new();
     private readonly AgentMemoryStore _memory = new();
+    private readonly SkillStore _skills = new();
     private readonly AgentCommandProcessor _agent;
     private readonly ModelDownloadService _modelDownloads = new();
     private readonly MicrophoneCaptureService _microphone = new();
@@ -35,7 +36,7 @@ public partial class MainWindow : Window
         var brainClient = new LocalBrainClient(_runtime);
         var webResearch = new WebResearchService();
         var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation, _screenCapture, webResearch);
-        _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor, _memory);
+        _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor, _memory, _skills);
 
         Loaded += async (_, _) =>
         {
