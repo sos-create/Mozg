@@ -254,7 +254,7 @@ extern "C" __declspec(dllexport) int __stdcall MozgCaptureCamera(
     UINT32 height = 0;
     if (SUCCEEDED(hr)) hr = MFGetAttributeSize(currentType, MF_MT_FRAME_SIZE, &width, &height);
 
-    DWORD strideBits = 0;
+    UINT32 strideBits = 0;
     LONG strideValue = static_cast<LONG>(width * 4);
     if (SUCCEEDED(hr)) {
         HRESULT strideHr = currentType->GetUINT32(MF_MT_DEFAULT_STRIDE, &strideBits);
