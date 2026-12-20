@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using Mozg.Platform;
 
 namespace Mozg.Core;
@@ -108,6 +109,18 @@ public sealed class ModelDownloadService
         var actualSize = new FileInfo(partial).Length;
         if (actualSize < asset.ExpectedSizeBytes * 0.98)
             throw new IOException($"Файл {asset.FileName} скачан не полностью: {actualSize:N0} байт из ожидаемых примерно {asset.ExpectedSizeBytes:N0}.");
+        if (total.HasValue && actualSize != total.Value)
+            throw new IOException($"Размер {asset.FileName} не совпадает с Content-Length: {actualSize:N0} байт вместо {total.Value:N0}.");
+
+        await using (var verifyStream = new FileStream(
+            partial, FileMode.Open, FileAccess.Read, FileShare.Read,
+            4 * 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+        {
+            var hash = Convert.ToHexString(await SHA256.HashDataAsync(verifyStream, cancellationToken).ConfigureAwait(false));
+            if (!hash.Equals(asset.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(
+                    $"SHA-256 не совпал для {asset.FileName}. Ожидался {asset.ExpectedSha256}, получен {hash}. Файл не будет установлен.");
+        }
 
         if (File.Exists(destination)) File.Delete(destination);
         File.Move(partial, destination);
