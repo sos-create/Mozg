@@ -60,16 +60,12 @@ public sealed class BrainActionExecutor
                 case "type":
                     if (string.IsNullOrEmpty(action.Text))
                         return ActionExecutionResult.Failure("Модель не указала текст.");
-                    if (_uiAutomation.IsFocusedPasswordField(out var passwordField))
-                        return ActionExecutionResult.Failure($"Ввод заблокирован: в фокусе поле пароля «{passwordField}». Ввод паролей выполняй вручную.");
                     _input.TypeText(action.Text);
                     return ActionExecutionResult.Success($"Введено {action.Text.Length} символов.");
 
                 case "key":
                     if (string.IsNullOrWhiteSpace(action.Combo))
                         return ActionExecutionResult.Failure("Модель не указала клавиши.");
-                    if (_uiAutomation.IsFocusedPasswordField(out var keyPasswordField))
-                        return ActionExecutionResult.Failure($"Нажатие клавиш заблокировано: в фокусе поле пароля «{keyPasswordField}». Ввод паролей выполняй вручную.");
                     if (IncludesEnterKey(action.Combo) &&
                         _uiAutomation.IsFocusedElementSensitive(out var focusedContext) &&
                         !RequestSensitiveActionApproval(
@@ -81,8 +77,6 @@ public sealed class BrainActionExecutor
                 case "hold_keys":
                     if (string.IsNullOrWhiteSpace(action.Combo))
                         return ActionExecutionResult.Failure("Модель не указала клавиши для удержания.");
-                    if (_uiAutomation.IsFocusedPasswordField(out var holdPasswordField))
-                        return ActionExecutionResult.Failure($"Удержание клавиш заблокировано: в фокусе поле пароля «{holdPasswordField}». Ввод паролей выполняй вручную.");
                     await _input.HoldKeyComboAsync(action.Combo, action.Milliseconds, cancellationToken).ConfigureAwait(false);
                     return ActionExecutionResult.Success($"Удерживал {action.Combo} {Math.Clamp(action.Milliseconds, 100, 1800)} мс.");
 
