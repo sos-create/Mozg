@@ -1,0 +1,14 @@
+# Build output
+**/bin/
+**/obj/
+.artifacts/
+artifacts/
+*.user
+*.suo
+.vs/
+.vscode/
+# Runtime data and downloaded models
+**/data/
+*.onnx
+*.gguf
+*.safetensors

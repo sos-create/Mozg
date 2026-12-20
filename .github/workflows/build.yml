@@ -1,0 +1,36 @@
+name: Build Mozg
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build src/Mozg.App/Mozg.App.csproj -c Release
+      - name: Publish self-contained Windows x64
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: ./scripts/publish.ps1 -Runtime win-x64
+      - name: Upload portable build
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mozg-win-x64
+          path: artifacts/Mozg-win-x64.zip
+          if-no-files-found: error
+          retention-days: 14
