@@ -23,11 +23,9 @@ jobs:
       - name: Build
         run: dotnet build src/Mozg.App/Mozg.App.csproj -c Release
       - name: Publish self-contained Windows x64
-        if: github.event_name != 'pull_request'
         shell: pwsh
         run: ./scripts/publish.ps1 -Runtime win-x64
       - name: Upload portable build
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: Mozg-win-x64
