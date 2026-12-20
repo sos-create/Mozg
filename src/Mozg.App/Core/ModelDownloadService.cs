@@ -15,28 +15,35 @@ public sealed class ModelDownloadService
 {
     private static readonly HttpClient Http = CreateClient();
     private readonly string _modelDirectory = AppPaths.Models;
+    private readonly HardwareProfileService _hardware;
 
-    public string LanguageModelPath => Path.Combine(_modelDirectory, ModelCatalog.LanguageModel.FileName);
-    public string VisionProjectorPath => Path.Combine(_modelDirectory, ModelCatalog.VisionProjector.FileName);
+    public ModelDownloadService(HardwareProfileService hardware) => _hardware = hardware;
+
+    private ModelAsset LanguageAsset => ModelCatalog.GetLanguageModel(_hardware.Current);
+    private ModelAsset VisionAsset => ModelCatalog.GetVisionProjector(_hardware.Current);
+
+    public string LanguageModelPath => Path.Combine(_modelDirectory, LanguageAsset.FileName);
+    public string VisionProjectorPath => Path.Combine(_modelDirectory, VisionAsset.FileName);
     public string WhisperModelPath => Path.Combine(_modelDirectory, ModelCatalog.WhisperBase.FileName);
+    public double TotalDownloadGb => ModelCatalog.GetTotalDownloadBytes(_hardware.Current) / 1_000_000_000d;
 
     public bool AreModelsInstalled =>
-        HasExpectedSize(LanguageModelPath, ModelCatalog.LanguageModel.ExpectedSizeBytes) &&
-        HasExpectedSize(VisionProjectorPath, ModelCatalog.VisionProjector.ExpectedSizeBytes) &&
+        HasExpectedSize(LanguageModelPath, LanguageAsset.ExpectedSizeBytes) &&
+        HasExpectedSize(VisionProjectorPath, VisionAsset.ExpectedSizeBytes) &&
         HasExpectedSize(WhisperModelPath, ModelCatalog.WhisperBase.ExpectedSizeBytes);
 
     public async Task<bool> VerifyInstalledModelsAsync(CancellationToken cancellationToken = default)
     {
-        return await IsValidAsync(LanguageModelPath, ModelCatalog.LanguageModel, cancellationToken).ConfigureAwait(false) &&
-               await IsValidAsync(VisionProjectorPath, ModelCatalog.VisionProjector, cancellationToken).ConfigureAwait(false) &&
+        return await IsValidAsync(LanguageModelPath, LanguageAsset, cancellationToken).ConfigureAwait(false) &&
+               await IsValidAsync(VisionProjectorPath, VisionAsset, cancellationToken).ConfigureAwait(false) &&
                await IsValidAsync(WhisperModelPath, ModelCatalog.WhisperBase, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task EnsureModelsAsync(IProgress<ModelDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         Directory.CreateDirectory(_modelDirectory);
-        await DownloadAssetAsync(ModelCatalog.LanguageModel, progress, cancellationToken).ConfigureAwait(false);
-        await DownloadAssetAsync(ModelCatalog.VisionProjector, progress, cancellationToken).ConfigureAwait(false);
+        await DownloadAssetAsync(LanguageAsset, progress, cancellationToken).ConfigureAwait(false);
+        await DownloadAssetAsync(VisionAsset, progress, cancellationToken).ConfigureAwait(false);
         await DownloadAssetAsync(ModelCatalog.WhisperBase, progress, cancellationToken).ConfigureAwait(false);
     }
 
