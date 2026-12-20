@@ -77,6 +77,7 @@ public sealed class LocalBrainClient
             top_p = 0.8,
             max_tokens = 500,
             stream = false,
+            response_format = new { type = "json_object" },
             messages = new object[]
             {
                 new { role = "system", content = systemPrompt },
