@@ -62,7 +62,17 @@ public sealed class KnowledgeStore
                 try
                 {
                     var entry = JsonSerializer.Deserialize<KnowledgeEntry>(line);
-                    if (entry is not null) entries.Add(entry);
+                    if (entry is not null)
+                    {
+                        // Older or manually edited JSONL files may contain explicit nulls
+                        // even though the current record declares these fields non-nullable.
+                        entries.Add(entry with
+                        {
+                            Topic = entry.Topic ?? string.Empty,
+                            Source = entry.Source ?? string.Empty,
+                            Content = entry.Content ?? string.Empty
+                        });
+                    }
                 }
                 catch (JsonException) { }
             }
@@ -128,6 +138,10 @@ public sealed class KnowledgeStore
         return 2.0 * intersection / (first.Count + second.Count);
     }
 
-    private static string Limit(string value, int maximum) =>
-        (value ?? "").Length <= maximum ? value ?? "" : value[..maximum];
+    private static string Limit(string? value, int maximum)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maximum);
+        var normalized = value ?? string.Empty;
+        return normalized.Length <= maximum ? normalized : normalized[..maximum];
+    }
 }
