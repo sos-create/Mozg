@@ -99,13 +99,19 @@ public sealed class AgentBrainService
             }
 
             var elements = await Task.Run(() => _uiAutomation.GetVisibleElements(100), cancellationToken).ConfigureAwait(false);
+            // UI Automation reports desktop-global coordinates. The model's clicks are
+            // relative to the captured screenshot, so normalize for multi-monitor layouts
+            // and displays whose virtual desktop starts at a negative X/Y coordinate.
+            var screenshotElements = elements
+                .Select(element => element with { X = element.X - capture.Left, Y = element.Y - capture.Top })
+                .ToArray();
             var memories = await _memory.ReadRecentAsync(10, cancellationToken).ConfigureAwait(false);
 
             BrainDecision decision;
             try
             {
                 decision = await _brain.DecideAsync(
-                    userGoal, step, sessionStep, previousResult, capture.FilePath, elements, memories,
+                    userGoal, step, sessionStep, previousResult, capture.FilePath, screenshotElements, memories,
                     relevantSkills, relevantKnowledge, cameraImagePath, cancellationToken).ConfigureAwait(false);
             }
             finally
