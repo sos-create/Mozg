@@ -110,10 +110,9 @@ public sealed class UiAutomationService
     {
         string[] sensitiveWords =
         [
-            "удалить", "удаление", "delete", "remove", "оплатить", "оплата", "pay", "payment",
-            "купить", "покупка", "buy", "purchase", "checkout", "заказать", "order",
             "отправить", "отправка", "send", "publish", "опубликовать", "публикация",
-            "transfer", "перевести деньги", "перевод средств", "подтвердить оплату"
+            "купить", "покупка", "buy", "purchase", "checkout", "оплатить", "оплата",
+            "pay", "payment", "transfer", "перевести деньги", "перевод средств"
         ];
 
         var current = element;
