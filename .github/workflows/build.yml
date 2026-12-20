@@ -134,6 +134,166 @@ jobs:
           Write-Host "Verified Vulkan backend: $($vulkanBackend.Name)"
           Write-Host "Native runtime files:"
           Get-ChildItem $target -Recurse | Select-Object FullName, Length
+
+      - name: Cache local model smoke fixtures
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/MozgModelSmoke
+          key: mozg-qwen3vl2b-whisper-base-d38d39f5-0b364b56
+
+      - name: Download and verify local model smoke fixtures
+        shell: pwsh
+        run: |
+          $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
+          New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+          $assets = @(
+            @{
+              Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+              Url = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/d38d39f5972e27cd58023f9b1e9f994b0c85ca47/Qwen3VL-2B-Instruct-Q4_K_M.gguf?download=true"
+              Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+            },
+            @{
+              Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+              Url = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/d38d39f5972e27cd58023f9b1e9f994b0c85ca47/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf?download=true"
+              Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
+            },
+            @{
+              Name = "ggml-base.bin"
+              Url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin?download=true"
+              Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+            }
+          )
+          foreach ($asset in $assets) {
+            $destination = Join-Path $modelDir $asset.Name
+            $valid = $false
+            if (Test-Path $destination) {
+              $existingHash = (Get-FileHash -Path $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+              $valid = $existingHash -eq $asset.Sha256
+              if (-not $valid) { Remove-Item $destination -Force }
+            }
+            if (-not $valid) {
+              Write-Host "Downloading $($asset.Name)…"
+              Invoke-WebRequest -Uri $asset.Url -OutFile $destination -Headers @{ "User-Agent" = "Mozg-CI/1.0" }
+              $actualHash = (Get-FileHash -Path $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($actualHash -ne $asset.Sha256) {
+                throw "SHA-256 mismatch for $($asset.Name): expected $($asset.Sha256), received $actualHash"
+              }
+            }
+            Write-Host "Verified $($asset.Name): $((Get-Item $destination).Length) bytes"
+          }
+
+      - name: Smoke test local Whisper model
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $PWD "artifacts/native/SpeechRuntime"
+          $whisperExe = Join-Path $runtime "whisper-cli.exe"
+          $model = Join-Path $env:RUNNER_TEMP "MozgModelSmoke/ggml-base.bin"
+          $sample = Join-Path $PWD "external/whisper.cpp/samples/jfk.wav"
+          $outputPrefix = Join-Path $env:RUNNER_TEMP "mozg-whisper-smoke"
+          if (-not (Test-Path $sample)) { throw "Whisper test audio sample was not found." }
+          Push-Location $runtime
+          try {
+            $whisperOutput = (& $whisperExe -m $model -f $sample -l en -t 4 -otxt -of $outputPrefix -np -nt -sns -nf 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 0) { throw "Whisper transcription failed: $whisperOutput" }
+          }
+          finally { Pop-Location }
+          $transcriptPath = $outputPrefix + ".txt"
+          if (-not (Test-Path $transcriptPath)) { throw "Whisper did not create its text output." }
+          $transcript = (Get-Content $transcriptPath -Raw).Trim()
+          if ([string]::IsNullOrWhiteSpace($transcript)) { throw "Whisper returned an empty transcript." }
+          Write-Host "Whisper model smoke test passed. Transcript: $transcript"
+
+      - name: Smoke test Qwen3-VL image understanding
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $PWD "artifacts/native/LlamaRuntime"
+          $serverExe = Join-Path $runtime "llama-server.exe"
+          $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
+          $model = Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+          $mmproj = Join-Path $modelDir "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+          $port = 39127
+          $baseUrl = "http://127.0.0.1:$port/"
+          $stdout = Join-Path $env:RUNNER_TEMP "mozg-llama-smoke.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "mozg-llama-smoke.stderr.log"
+          $server = $null
+          Add-Type -AssemblyName System.Drawing
+          $imagePath = Join-Path $env:RUNNER_TEMP "mozg-vlm-smoke.png"
+          $bitmap = [System.Drawing.Bitmap]::new(720, 220)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $font = [System.Drawing.Font]::new("Arial", 64, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+          try {
+            $graphics.Clear([System.Drawing.Color]::White)
+            $graphics.DrawString("MOZG TEST 123", $font, [System.Drawing.Brushes]::Black, 24, 66)
+            $bitmap.Save($imagePath, [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          finally {
+            $font.Dispose()
+            $graphics.Dispose()
+            $bitmap.Dispose()
+          }
+
+          $arguments = @(
+            "--model", $model, "--mmproj", $mmproj,
+            "--host", "127.0.0.1", "--port", "$port",
+            "--alias", "mozg-local", "--ctx-size", "4096",
+            "--batch-size", "512", "--ubatch-size", "128",
+            "--image-max-tokens", "256", "--threads", "4",
+            "--n-gpu-layers", "0", "--jinja", "--no-webui"
+          )
+          try {
+            $server = Start-Process -FilePath $serverExe -ArgumentList $arguments -WorkingDirectory $runtime -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            $healthy = $false
+            for ($attempt = 0; $attempt -lt 300; $attempt++) {
+              if ($server.HasExited) {
+                $details = if (Test-Path $stderr) { Get-Content $stderr -Raw } else { "(no stderr)" }
+                throw "llama-server exited while loading Qwen3-VL (code $($server.ExitCode)): $details"
+              }
+              try {
+                $health = Invoke-WebRequest -UseBasicParsing -Uri ($baseUrl + "health") -TimeoutSec 3
+                if ($health.StatusCode -eq 200) { $healthy = $true; break }
+              }
+              catch { Start-Sleep -Seconds 2 }
+            }
+            if (-not $healthy) {
+              $details = if (Test-Path $stderr) { Get-Content $stderr -Raw } else { "(no stderr)" }
+              throw "Qwen3-VL server did not become healthy within 10 minutes: $details"
+            }
+
+            $imageBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($imagePath))
+            $requestBody = @{
+              model = "mozg-local"
+              temperature = 0
+              max_tokens = 80
+              stream = $false
+              messages = @(
+                @{
+                  role = "system"
+                  content = "You are a precise visual test. Respond only with the large text visible in the image."
+                },
+                @{
+                  role = "user"
+                  content = @(
+                    @{ type = "text"; text = "Read the large black text in this image exactly." },
+                    @{ type = "image_url"; image_url = @{ url = "data:image/png;base64,$imageBase64" } }
+                  )
+                }
+              )
+            } | ConvertTo-Json -Depth 12
+            $response = Invoke-RestMethod -Method Post -Uri ($baseUrl + "v1/chat/completions") -ContentType "application/json" -Body $requestBody -TimeoutSec 300
+            $answer = [string]$response.choices[0].message.content
+            if ([string]::IsNullOrWhiteSpace($answer)) { throw "Qwen3-VL returned an empty answer." }
+            if ($answer -notmatch "(?i)MOZG|123") {
+              throw "Qwen3-VL did not read the known text from the image. Response: $answer"
+            }
+            Write-Host "Qwen3-VL image-understanding smoke test passed: $answer"
+          }
+          finally {
+            if ($server -and -not $server.HasExited) {
+              Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+              $server.WaitForExit()
+            }
+          }
+
       - name: Configure native camera module
         shell: pwsh
         run: cmake -S native/MozgCamera -B native/MozgCamera/build -A x64
