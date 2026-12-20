@@ -23,9 +23,13 @@ public sealed class ScreenCaptureService
             graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
         bitmap.Save(path, ImageFormat.Png);
 
-        // Only the most recent screen frame is required by the UI and agent.
-        foreach (var oldFrame in Directory.EnumerateFiles(AppPaths.Screenshots, "screen-*.png")
-                     .Where(file => !string.Equals(file, path, StringComparison.OrdinalIgnoreCase)))
+        // Keep a small rolling window so an active inference request is not racing
+        // a UI refresh that removes the screenshot it is currently reading.
+        var oldFrames = Directory.EnumerateFiles(AppPaths.Screenshots, "screen-*.png")
+            .Where(file => !string.Equals(file, path, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(File.GetCreationTimeUtc)
+            .Skip(10);
+        foreach (var oldFrame in oldFrames)
         {
             try { File.Delete(oldFrame); }
             catch (IOException) { }
