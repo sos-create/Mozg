@@ -20,9 +20,16 @@ public sealed class ModelDownloadService
     public string WhisperModelPath => Path.Combine(_modelDirectory, ModelCatalog.WhisperBase.FileName);
 
     public bool AreModelsInstalled =>
-        IsComplete(LanguageModelPath, ModelCatalog.LanguageModel.ExpectedSizeBytes) &&
-        IsComplete(VisionProjectorPath, ModelCatalog.VisionProjector.ExpectedSizeBytes) &&
-        IsComplete(WhisperModelPath, ModelCatalog.WhisperBase.ExpectedSizeBytes);
+        HasExpectedSize(LanguageModelPath, ModelCatalog.LanguageModel.ExpectedSizeBytes) &&
+        HasExpectedSize(VisionProjectorPath, ModelCatalog.VisionProjector.ExpectedSizeBytes) &&
+        HasExpectedSize(WhisperModelPath, ModelCatalog.WhisperBase.ExpectedSizeBytes);
+
+    public async Task<bool> VerifyInstalledModelsAsync(CancellationToken cancellationToken = default)
+    {
+        return await IsValidAsync(LanguageModelPath, ModelCatalog.LanguageModel, cancellationToken).ConfigureAwait(false) &&
+               await IsValidAsync(VisionProjectorPath, ModelCatalog.VisionProjector, cancellationToken).ConfigureAwait(false) &&
+               await IsValidAsync(WhisperModelPath, ModelCatalog.WhisperBase, cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task EnsureModelsAsync(IProgress<ModelDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
     {
@@ -35,11 +42,19 @@ public sealed class ModelDownloadService
     private async Task DownloadAssetAsync(ModelAsset asset, IProgress<ModelDownloadProgress>? progress, CancellationToken cancellationToken)
     {
         var destination = Path.Combine(_modelDirectory, asset.FileName);
-        if (IsComplete(destination, asset.ExpectedSizeBytes))
+        if (await IsValidAsync(destination, asset, cancellationToken).ConfigureAwait(false))
             return;
+
+        if (File.Exists(destination))
+            File.Delete(destination);
 
         var partial = destination + ".part";
         var existing = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+        if (existing >= asset.ExpectedSizeBytes)
+        {
+            File.Delete(partial);
+            existing = 0;
+        }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, asset.DownloadUri);
         request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
@@ -127,11 +142,28 @@ public sealed class ModelDownloadService
         progress?.Report(new ModelDownloadProgress(asset.FileName, actualSize, actualSize, $"Готово: {asset.Purpose}"));
     }
 
-    private static bool IsComplete(string path, long expectedBytes)
+    private static bool HasExpectedSize(string path, long expectedBytes)
     {
         if (!File.Exists(path)) return false;
-        var length = new FileInfo(path).Length;
-        return length >= expectedBytes * 0.98;
+        return new FileInfo(path).Length >= expectedBytes * 0.98;
+    }
+
+    private static async Task<bool> IsValidAsync(
+        string path,
+        ModelAsset asset,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path)) return false;
+
+        var info = new FileInfo(path);
+        if (info.Length < asset.ExpectedSizeBytes * 0.98)
+            return false;
+
+        await using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            4 * 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
+        return hash.Equals(asset.ExpectedSha256, StringComparison.OrdinalIgnoreCase);
     }
 
     private static HttpClient CreateClient()

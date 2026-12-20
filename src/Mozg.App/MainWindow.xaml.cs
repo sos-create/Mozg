@@ -83,6 +83,15 @@ public partial class MainWindow : Window
 
         try
         {
+            BrainStatusText.Text = "Проверяю контрольные суммы моделей…";
+            if (!await _modelDownloads.VerifyInstalledModelsAsync())
+            {
+                BrainStatusText.Text = "Модель повреждена — требуется восстановление";
+                InstallBrainButton.Content = "Восстановить модели";
+                InstallBrainButton.IsEnabled = true;
+                return;
+            }
+
             BrainStatusText.Text = "Загружаю локальную модель…";
             StatusText.Text = "Запускаю локальный искусственный мозг…";
             InstallBrainButton.IsEnabled = false;

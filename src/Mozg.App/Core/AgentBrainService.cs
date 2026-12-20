@@ -118,7 +118,7 @@ public sealed class AgentBrainService
             {
                 var noAction = string.IsNullOrWhiteSpace(decision.Say)
                     ? "Модель не предложила следующее действие. Незавершённая цель сохранена."
-                    : decision.Say.Trim() + "\\nЦель сохранена; её можно продолжить после проверки.";
+                    : decision.Say.Trim() + Environment.NewLine + "Цель сохранена; её можно продолжить после проверки.";
                 await _memory.AppendAsync("assistant", noAction, cancellationToken).ConfigureAwait(false);
                 return noAction;
             }
@@ -129,7 +129,7 @@ public sealed class AgentBrainService
 
             // Persist an intent before touching the desktop. On an unexpected shutdown,
             // the next run sees that the action result is unknown and must inspect the screen first.
-            var intentResult = $"Действие «{description}» было отправлено; результат ещё не подтверждён. Сначала осмотри экран и не повторяй его вслепую.";
+            var intentResult = $"Перед завершением работы было выбрано действие «{description}», но его результат неизвестен. Сначала осмотри экран и проверь состояние; не повторяй действие вслепую.";
             await _pendingTasks.SaveAsync(new PendingAgentTask(
                 userGoal, startedAt, DateTimeOffset.Now, step - 1, intentResult, successfulActionHistory.ToArray()), cancellationToken).ConfigureAwait(false);
 
