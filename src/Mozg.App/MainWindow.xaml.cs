@@ -29,7 +29,7 @@ public partial class MainWindow : Window
 
     private async void Execute_Click(object sender, RoutedEventArgs e) => await ExecuteCommandAsync();
 
-    private async void CommandBox_KeyDown(object sender, KeyEventArgs e)
+    private async void CommandBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
