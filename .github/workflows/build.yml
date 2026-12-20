@@ -103,10 +103,15 @@ jobs:
           }
           $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 99 --ctx-size 4096 --batch-size 512 --ubatch-size 128 --image-max-tokens 256 --threads 4 --host 127.0.0.1 --port 38911 --jinja --no-webui 2>&1 | Out-String)
           if ($LASTEXITCODE -eq 0) { throw "llama-server unexpectedly started with nonexistent model files" }
-          if ($probe -match "unknown argument|unrecognized option|invalid value|invalid integer|unknown option") {
+          if ($probe -match "(?i)unknown argument|unrecognized option|invalid value|invalid integer|unknown option|missing value") {
             throw "Mozg runtime arguments are not accepted by this llama-server build: $probe"
           }
+          Write-Host "Expected missing-model response from llama-server:"
+          Write-Host $probe
           Write-Host "llama-server accepted the command-line options used by Mozg (expected missing-model error received)."
+          # The non-zero process result is expected because the smoke probe uses nonexistent model files.
+          # Reset it so GitHub's pwsh wrapper does not report this successful check as a failed step.
+          $global:LASTEXITCODE = 0
 
       - name: Stage native inference engine
         shell: pwsh
