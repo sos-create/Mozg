@@ -416,7 +416,7 @@ jobs:
             $modelDir = Join-Path $dataRoot "Models"
             if (-not (Test-Path $installedExe)) { throw "Installer did not copy Mozg.exe." }
             if (-not (Test-Path (Join-Path $programs "Mozg.lnk"))) { throw "Installer did not create the Start Menu shortcut." }
-            if (-not (Test-Path (Join-Path $programs "Удалить Mozg.lnk"))) { throw "Installer did not create the uninstall shortcut." }
+            if (-not (Test-Path (Join-Path $programs "Mozg Remove.lnk"))) { throw "Installer did not create the uninstall shortcut." }
             if (-not (Test-Path (Join-Path $startup "Mozg.lnk"))) { throw "Installer did not create the startup shortcut." }
 
             New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
@@ -427,7 +427,7 @@ jobs:
               (Join-Path $env:LOCALAPPDATA "Programs/Mozg"),
               $dataRoot,
               (Join-Path $programs "Mozg.lnk"),
-              (Join-Path $programs "Удалить Mozg.lnk"),
+              (Join-Path $programs "Mozg Remove.lnk"),
               (Join-Path $startup "Mozg.lnk")
             )) {
               if (Test-Path $path) { throw "Uninstaller left a file or directory behind: $path" }

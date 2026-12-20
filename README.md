@@ -68,7 +68,7 @@ Mozg всегда работает одинаково — без аппарат�
 
     ./Install-Mozg.ps1 -NoAutoStart
 
-Удалить Mozg и все его модели/данные можно ярлыком «Удалить Mozg» или скриптом Uninstall-Mozg.ps1.
+Удалить Mozg и все его модели/данные можно ярлыком «Mozg Remove» или скриптом Uninstall-Mozg.ps1.
 
 ## Сборка
 

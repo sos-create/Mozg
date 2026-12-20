@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 $installRoot = Join-Path $env:LOCALAPPDATA "Programs/Mozg"
 $dataRoot = Join-Path $env:LOCALAPPDATA "Mozg"
 $startMenuShortcut = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Mozg.lnk"
-$uninstallShortcut = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Удалить Mozg.lnk"
+$uninstallShortcut = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Mozg Remove.lnk"
 $startupShortcut = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup/Mozg.lnk"
 
 # Stop Mozg itself first.

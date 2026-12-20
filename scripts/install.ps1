@@ -4,7 +4,7 @@ $installRoot = Join-Path $env:LOCALAPPDATA "Programs/Mozg"
 $exe = Join-Path $installRoot "Mozg.exe"
 $startMenu = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs"
 $shortcutPath = Join-Path $startMenu "Mozg.lnk"
-$uninstallShortcutPath = Join-Path $startMenu "Удалить Mozg.lnk"
+$uninstallShortcutPath = Join-Path $startMenu "Mozg Remove.lnk"
 
 if (-not (Test-Path (Join-Path $Source "Mozg.exe"))) {
     throw "Не найден Mozg.exe в '$Source'. Укажи папку публикации или распакуй ZIP и запусти Install-Mozg.ps1."
