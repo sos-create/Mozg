@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly AgentBrainService _brainAgent;
     private CancellationTokenSource? _activeCommand;
     private CancellationTokenSource? _voiceOperation;
+    private CancellationTokenSource? _modelInstallOperation;
     private bool _brainReady;
     private bool _closing;
 
@@ -68,6 +69,7 @@ public partial class MainWindow : Window
             _closing = true;
             _activeCommand?.Cancel();
             _voiceOperation?.Cancel();
+            _modelInstallOperation?.Cancel();
             await _runtime.DisposeAsync();
         };
     }
@@ -117,6 +119,11 @@ public partial class MainWindow : Window
         if (_brainReady || InstallBrainButton.IsEnabled == false)
             return;
 
+        _modelInstallOperation?.Cancel();
+        _modelInstallOperation?.Dispose();
+        _modelInstallOperation = new CancellationTokenSource();
+        var installToken = _modelInstallOperation.Token;
+
         InstallBrainButton.IsEnabled = false;
         InstallBrainButton.Content = "Подготовка…";
         StatusText.Text = "Скачиваю модели (около 1,7 ГБ)…";
@@ -126,7 +133,7 @@ public partial class MainWindow : Window
         {
             var progress = new Progress<ModelDownloadProgress>(p =>
             {
-                if (_closing) return;
+                if (_closing || installToken.IsCancellationRequested) return;
                 var percent = p.Percent.HasValue ? $"{p.Percent.Value:0}%" : $"{p.DownloadedBytes / 1024d / 1024d:0} МБ";
                 InstallBrainButton.Content = $"Загрузка {percent}";
                 StatusText.Text = $"{p.Stage} — {p.DownloadedBytes / 1024d / 1024d:0} МБ";
@@ -134,10 +141,10 @@ public partial class MainWindow : Window
 
             _activeCommand?.Cancel();
             _voiceOperation?.Cancel();
-            await _modelDownloads.EnsureModelsAsync(progress, CancellationToken.None);
+            await _modelDownloads.EnsureModelsAsync(progress, installToken);
             InstallBrainButton.Content = "Запускаю мозг…";
             BrainStatusText.Text = "Модели установлены, запуск…";
-            await _runtime.StartAsync();
+            await _runtime.StartAsync(installToken);
 
             _brainReady = true;
             InstallBrainButton.Content = "Мозг подключён";
@@ -152,6 +159,14 @@ public partial class MainWindow : Window
                 BeginContinuousListening();
             }
         }
+        catch (OperationCanceledException)
+        {
+            InstallBrainButton.IsEnabled = true;
+            InstallBrainButton.Content = "Скачать мозг (~1,7 ГБ)";
+            BrainStatusText.Text = "Загрузка остановлена; частично скачанные файлы сохранены для продолжения.";
+            StatusText.Text = "Загрузка локальных моделей отменена";
+            ResultText.Text = "Остановлено. При следующей загрузке Mozg продолжит с сохранённых временных файлов.";
+        }
         catch (Exception ex)
         {
             InstallBrainButton.IsEnabled = true;
@@ -159,6 +174,11 @@ public partial class MainWindow : Window
             BrainStatusText.Text = "Ошибка установки модели";
             StatusText.Text = "Не удалось подготовить локальный мозг";
             ResultText.Text = ex.Message;
+        }
+        finally
+        {
+            _modelInstallOperation?.Dispose();
+            _modelInstallOperation = null;
         }
     }
 
@@ -508,6 +528,7 @@ public partial class MainWindow : Window
     {
         _activeCommand?.Cancel();
         _voiceOperation?.Cancel();
+        _modelInstallOperation?.Cancel();
         ListenContinuouslyCheckBox.IsChecked = false;
         _settings = _settings with { ContinuousListeningEnabled = false };
         await _settingsStore.SaveAsync(_settings);
