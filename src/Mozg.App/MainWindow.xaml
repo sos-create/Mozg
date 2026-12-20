@@ -13,8 +13,11 @@
             <StackPanel>
                 <TextBlock Text="MOZG" FontSize="26" FontWeight="Bold" Foreground="#FF76A8FF"/>
                 <TextBlock Text="Локальное управление компьютером" FontSize="12" Foreground="#FF9AA8BA"/>
+
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox x:Name="CameraEnabledCheckBox" Content="Камера" IsChecked="False" Click="CameraToggle_Click" Margin="10,0" VerticalAlignment="Center"/>
+                <Button x:Name="InstallBrainButton" Content="Загрузить мозг" Click="InstallBrain_Click" Padding="16,9" Margin="4" Background="#FF356FD1" Foreground="White" BorderThickness="0"/>
                 <Button Content="Обновить экран" Click="Refresh_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
                 <Button Content="Список окон" Click="Windows_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
                 <Button Content="Стоп" Click="Stop_Click" Padding="16,9" Margin="4" Background="#FF633B42" Foreground="White" BorderThickness="0"/>
@@ -48,6 +51,15 @@
                              FontSize="14" Padding="10" Background="#FF0F151D" Foreground="#FFE8EDF5" BorderBrush="#FF3A485B" KeyDown="CommandBox_KeyDown"/>
                     <StackPanel Grid.Row="2" Margin="0,12,0,12">
                         <Button Content="Выполнить команду" Click="Execute_Click" Padding="12,11" Background="#FF356FD1" Foreground="White" BorderThickness="0" FontWeight="SemiBold"/>
+                        <Button x:Name="ResumeTaskButton" Visibility="Collapsed" Content="Продолжить задачу" Click="ResumeTask_Click"
+                                Padding="10,9" Margin="0,8,0,0" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="Говорить (8 секунд)" Click="Microphone_Click" Padding="10,9" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
+                            <Button Grid.Column="2" Content="Озвучить ответ" Click="Speak_Click" Padding="10,9" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
+                        </Grid>
+                        <CheckBox x:Name="ListenContinuouslyCheckBox" Content="Постоянно слушать (начинай фразу со слова «Мозг»)" IsChecked="False"
+                                  Click="ContinuousListening_Click" Foreground="#FFB5C0CF" Margin="2,10,2,0"/>
                         <TextBlock Text="Поддерживаемые команды" FontWeight="SemiBold" Margin="0,16,0,7"/>
                         <TextBlock Foreground="#FFB5C0CF" TextWrapping="Wrap" FontSize="12">• открой блокнот / калькулятор / проводник
                             <LineBreak/>• напечатай Привет!
@@ -71,7 +83,7 @@
         </Grid>
         <DockPanel Grid.Row="2" Margin="2,12,2,0">
             <TextBlock x:Name="StatusText" Text="Готов" Foreground="#FF93A2B5" VerticalAlignment="Center"/>
-            <TextBlock Text="Mozg 0.1.0 • Windows 10/11 x64 • локальное управление" DockPanel.Dock="Right" Foreground="#FF667588" FontSize="11" VerticalAlignment="Center"/>
+            <TextBlock x:Name="BrainStatusText" Text="Локальная модель не установлена" DockPanel.Dock="Right" Foreground="#FF667588" FontSize="11" VerticalAlignment="Center"/>
         </DockPanel>
     </Grid>
 </Window>
