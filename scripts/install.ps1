@@ -55,6 +55,12 @@ New-Item -ItemType File -Path (Join-Path $installRoot ".mozg-portable") -Force |
 $startLauncher = Join-Path $installRoot "Start-Mozg.cmd"
 @'
 @echo off
+set "MOZG_HOME=%~dp0Data"
+set "DOTNET_BUNDLE_EXTRACT_BASE_DIR=%~dp0Data\RuntimeCache"
+set "TEMP=%~dp0Data\Temp"
+set "TMP=%~dp0Data\Temp"
+if not exist "%~dp0Data\RuntimeCache" mkdir "%~dp0Data\RuntimeCache"
+if not exist "%~dp0Data\Temp" mkdir "%~dp0Data\Temp"
 start "" "%~dp0Mozg.exe"
 '@ | Set-Content -Path $startLauncher -Encoding ASCII
 
