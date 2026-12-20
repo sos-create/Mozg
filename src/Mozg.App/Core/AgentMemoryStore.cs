@@ -131,9 +131,10 @@ public sealed class AgentMemoryStore
                 .Select(EntryKey)
                 .ToHashSet(StringComparer.Ordinal);
 
+            // Older dialogue remains searchable by topic; only routine successful-action
+            // telemetry is excluded. This preserves useful context beyond the last few turns.
             var relevant = entries
-                .Where(entry => !IsConversation(entry.Kind) &&
-                                entry.Kind != "action-succeeded" &&
+                .Where(entry => entry.Kind != "action-succeeded" &&
                                 entry.Kind != "action-failed")
                 .Select(entry => new
                 {
