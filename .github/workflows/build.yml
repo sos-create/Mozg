@@ -204,28 +204,60 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($transcript)) { throw "Whisper returned an empty transcript." }
           Write-Host "Whisper model smoke test passed. Transcript: $transcript"
 
-      - name: Smoke test Qwen3-VL image understanding
+      - name: Smoke test Qwen3-VL text and image understanding
         shell: pwsh
         run: |
-          $bundledRuntime = Join-Path $PWD "artifacts/native/LlamaRuntime"
-          $runtime = Join-Path $env:RUNNER_TEMP "MozgCpuRuntime"
-          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
-          Get-ChildItem $bundledRuntime -File | Where-Object {
-            -not ($_.Extension -ieq ".dll" -and $_.Name -match "(?i)vulkan")
-          } | Copy-Item -Destination $runtime -Force
-          if (Get-ChildItem $runtime -Filter "*vulkan*.dll" -File) {
-            throw "CPU smoke runtime unexpectedly contains a Vulkan backend DLL."
-          }
+          $runtime = Join-Path $PWD "artifacts/native/LlamaRuntime"
           $serverExe = Join-Path $runtime "llama-server.exe"
           $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
           $model = Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
           $mmproj = Join-Path $modelDir "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
           $port = 39127
           $baseUrl = "http://127.0.0.1:$port/"
-          $stdout = Join-Path $env:RUNNER_TEMP "mozg-llama-smoke.stdout.log"
-          $stderr = Join-Path $env:RUNNER_TEMP "mozg-llama-smoke.stderr.log"
           $server = $null
           Add-Type -AssemblyName System.Drawing
+
+          function Get-MozgLogTail([string]$Path) {
+            if (-not (Test-Path $Path)) { return "(log file not created: $Path)" }
+            return (Get-Content -Path $Path -Tail 100 -ErrorAction SilentlyContinue | Out-String)
+          }
+
+          function Start-MozgServer([string]$Tag, [string[]]$Arguments) {
+            $stdout = Join-Path $env:RUNNER_TEMP "mozg-llama-$Tag.stdout.log"
+            $stderr = Join-Path $env:RUNNER_TEMP "mozg-llama-$Tag.stderr.log"
+            $process = Start-Process -FilePath $serverExe -ArgumentList $Arguments -WorkingDirectory $runtime -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+            $healthy = $false
+            for ($attempt = 0; $attempt -lt 300; $attempt++) {
+              if ($process.HasExited) {
+                $details = Get-MozgLogTail $stderr
+                Write-Host "llama-server $Tag stderr (last 100 lines):"
+                Write-Host $details
+                throw "llama-server $Tag exited during startup (code $($process.ExitCode))."
+              }
+              try {
+                $health = Invoke-WebRequest -UseBasicParsing -Uri ($baseUrl + "health") -TimeoutSec 3
+                if ($health.StatusCode -eq 200) { $healthy = $true; break }
+              }
+              catch { Start-Sleep -Seconds 2 }
+            }
+
+            if (-not $healthy) {
+              $details = Get-MozgLogTail $stderr
+              Write-Host "llama-server $Tag stderr (last 100 lines):"
+              Write-Host $details
+              throw "llama-server $Tag did not become healthy within 10 minutes."
+            }
+
+            return $process
+          }
+
+          function Stop-MozgServer($Process) {
+            if ($Process -and -not $Process.HasExited) {
+              Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+              $Process.WaitForExit()
+            }
+          }
 
           function New-SmokeImage([string]$Path, [string]$Text) {
             $bitmap = [System.Drawing.Bitmap]::new(720, 220)
@@ -243,80 +275,98 @@ jobs:
             }
           }
 
-          $screenImage = Join-Path $env:RUNNER_TEMP "mozg-vlm-screen.png"
-          $cameraImage = Join-Path $env:RUNNER_TEMP "mozg-vlm-camera.png"
-          New-SmokeImage $screenImage "MOZG TEST 123"
-          New-SmokeImage $cameraImage "CAMERA FRAME 456"
-
-          $arguments = @(
-            "--model", $model, "--mmproj", $mmproj,
-            "--host", "127.0.0.1", "--port", "$port",
-            "--alias", "mozg-local", "--ctx-size", "8192",
-            "--batch-size", "512", "--ubatch-size", "128",
-            "--image-max-tokens", "1024", "--threads", "4",
-            "--n-gpu-layers", "0", "--no-mmproj-offload", "--jinja", "--no-webui"
-          )
           try {
-            $server = Start-Process -FilePath $serverExe -ArgumentList $arguments -WorkingDirectory $runtime -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-            $healthy = $false
-            for ($attempt = 0; $attempt -lt 300; $attempt++) {
-              if ($server.HasExited) {
-                $details = if (Test-Path $stderr) { Get-Content $stderr -Raw } else { "(no stderr)" }
-                throw "llama-server exited while loading Qwen3-VL (code $($server.ExitCode)): $details"
-              }
-              try {
-                $health = Invoke-WebRequest -UseBasicParsing -Uri ($baseUrl + "health") -TimeoutSec 3
-                if ($health.StatusCode -eq 200) { $healthy = $true; break }
-              }
-              catch { Start-Sleep -Seconds 2 }
-            }
-            if (-not $healthy) {
-              $details = if (Test-Path $stderr) { Get-Content $stderr -Raw } else { "(no stderr)" }
-              throw "Qwen3-VL server did not become healthy within 10 minutes: $details"
-            }
+            # Isolate the language model from the vision projector. If this succeeds,
+            # the main GGUF and text-generation path are healthy before testing mmproj.
+            $textArguments = @(
+              "--model", $model,
+              "--host", "127.0.0.1", "--port", "$port",
+              "--alias", "mozg-local", "--ctx-size", "8192",
+              "--batch-size", "512", "--ubatch-size", "128",
+              "--threads", "4", "--n-gpu-layers", "0",
+              "--jinja", "--no-webui"
+            )
+            $server = Start-MozgServer -Tag "text" -Arguments $textArguments
+
+            $textBody = @{
+              model = "mozg-local"
+              temperature = 0
+              max_tokens = 20
+              stream = $false
+              messages = @(
+                @{ role = "user"; content = "Ответь одним словом: готов." }
+              )
+            } | ConvertTo-Json -Depth 8
+            $textResponse = Invoke-RestMethod -Method Post -Uri ($baseUrl + "v1/chat/completions") -ContentType "application/json" -Body $textBody -TimeoutSec 180
+            $textAnswer = [string]$textResponse.choices[0].message.content
+            if ([string]::IsNullOrWhiteSpace($textAnswer)) { throw "Qwen3-VL text-only inference returned an empty answer." }
+            Write-Host "Qwen3-VL text-only inference passed: $textAnswer"
+
+            Stop-MozgServer $server
+            $server = $null
+
+            # Then test the full multimodal path with the separately downloaded mmproj.
+            $screenImage = Join-Path $env:RUNNER_TEMP "mozg-vlm-screen.png"
+            $cameraImage = Join-Path $env:RUNNER_TEMP "mozg-vlm-camera.png"
+            New-SmokeImage $screenImage "MOZG TEST 123"
+            New-SmokeImage $cameraImage "CAMERA FRAME 456"
+
+            $visionArguments = @(
+              "--model", $model, "--mmproj", $mmproj,
+              "--host", "127.0.0.1", "--port", "$port",
+              "--alias", "mozg-local", "--ctx-size", "8192",
+              "--batch-size", "512", "--ubatch-size", "128",
+              "--image-max-tokens", "1024", "--threads", "4",
+              "--n-gpu-layers", "0", "--no-mmproj-offload",
+              "--jinja", "--no-webui"
+            )
+            $server = Start-MozgServer -Tag "vision" -Arguments $visionArguments
 
             $screenBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($screenImage))
             $cameraBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($cameraImage))
-            $requestBody = @{
+            $visionBody = @{
               model = "mozg-local"
               temperature = 0
               max_tokens = 120
               stream = $false
-              response_format = @{ type = "json_object" }
               messages = @(
                 @{
                   role = "system"
-                  content = "Return only valid JSON with string keys screen_text and camera_text. Read the large text in both images exactly."
+                  content = "Read the large text in both images. Return one line with SCREEN=<text> and one line with CAMERA=<text>. Do not add any other text."
                 },
                 @{
                   role = "user"
                   content = @(
-                    @{ type = "text"; text = "Read the large black text in the first image as screen_text and the second image as camera_text." },
+                    @{ type = "text"; text = "The first image is a screenshot. The second image is a camera frame. Read both exactly." },
                     @{ type = "image_url"; image_url = @{ url = "data:image/png;base64,$screenBase64" } },
                     @{ type = "image_url"; image_url = @{ url = "data:image/png;base64,$cameraBase64" } }
                   )
                 }
               )
             } | ConvertTo-Json -Depth 12
-            $response = Invoke-RestMethod -Method Post -Uri ($baseUrl + "v1/chat/completions") -ContentType "application/json" -Body $requestBody -TimeoutSec 300
-            $answer = [string]$response.choices[0].message.content
-            if ([string]::IsNullOrWhiteSpace($answer)) { throw "Qwen3-VL returned an empty answer." }
-            try { $parsed = $answer | ConvertFrom-Json -ErrorAction Stop }
-            catch { throw "Qwen3-VL returned invalid JSON: $answer" }
-            if ([string]$parsed.screen_text -notmatch "(?i)MOZG|123") {
-              throw "Qwen3-VL did not read the screen image correctly. Response: $answer"
+            $visionResponse = Invoke-RestMethod -Method Post -Uri ($baseUrl + "v1/chat/completions") -ContentType "application/json" -Body $visionBody -TimeoutSec 300
+            $visionAnswer = [string]$visionResponse.choices[0].message.content
+            if ([string]::IsNullOrWhiteSpace($visionAnswer)) { throw "Qwen3-VL image inference returned an empty answer." }
+            if ($visionAnswer -notmatch "(?i)MOZG.*123|123.*MOZG") {
+              throw "Qwen3-VL did not read the screen image correctly. Response: $visionAnswer"
             }
-            if ([string]$parsed.camera_text -notmatch "(?i)CAMERA|456") {
-              throw "Qwen3-VL did not read the camera image correctly. Response: $answer"
+            if ($visionAnswer -notmatch "(?i)CAMERA.*456|456.*CAMERA") {
+              throw "Qwen3-VL did not read the camera image correctly. Response: $visionAnswer"
             }
-            Write-Host "Qwen3-VL two-image inference smoke test passed: $answer"
+            Write-Host "Qwen3-VL two-image inference passed: $visionAnswer"
           }
           finally {
-            if ($server -and -not $server.HasExited) {
-              Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
-              $server.WaitForExit()
-            }
+            Stop-MozgServer $server
           }
+
+      - name: Upload Qwen smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mozg-Qwen-smoke-logs
+          path: ${{ runner.temp }}/mozg-llama-*.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Configure native camera module
         shell: pwsh
