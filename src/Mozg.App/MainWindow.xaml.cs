@@ -14,22 +14,113 @@ public partial class MainWindow : Window
     private readonly UiAutomationService _uiAutomation = new();
     private readonly AgentMemoryStore _memory = new();
     private readonly AgentCommandProcessor _agent;
+    private readonly ModelDownloadService _modelDownloads = new();
+    private readonly LlamaRuntimeService _runtime;
+    private readonly AgentBrainService _brainAgent;
     private CancellationTokenSource? _activeCommand;
+    private bool _brainReady;
+    private bool _closing;
 
     public MainWindow()
     {
         InitializeComponent();
+
         _agent = new AgentCommandProcessor(_screenCapture, _windows, _uiAutomation, _memory);
+        _runtime = new LlamaRuntimeService(_modelDownloads);
+        var brainClient = new LocalBrainClient(_runtime);
+        var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation);
+        _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor, _memory);
+
         Loaded += async (_, _) =>
         {
             await RefreshScreenAsync();
-            StatusText.Text = "Mozg запущен. Управление выполняется локально.";
+            await InitializeBrainIfPresentAsync();
+            if (!_brainReady)
+                StatusText.Text = "Mozg готов. Установи локальный мозг для понимания задач и экрана.";
         };
+
+        Closed += async (_, _) =>
+        {
+            _closing = true;
+            _activeCommand?.Cancel();
+            await _runtime.DisposeAsync();
+        };
+    }
+
+    private async Task InitializeBrainIfPresentAsync()
+    {
+        if (!_modelDownloads.AreModelsInstalled)
+        {
+            BrainStatusText.Text = "Модель не установлена";
+            InstallBrainButton.IsEnabled = true;
+            return;
+        }
+
+        try
+        {
+            BrainStatusText.Text = "Загружаю локальную модель…";
+            StatusText.Text = "Запускаю локальный искусственный мозг…";
+            InstallBrainButton.IsEnabled = false;
+            await _runtime.StartAsync();
+            _brainReady = true;
+            InstallBrainButton.Content = "Мозг подключён";
+            BrainStatusText.Text = "Локальный мозг работает";
+            StatusText.Text = "Мозг загружен. Можно ставить задачи обычным языком.";
+        }
+        catch (Exception ex)
+        {
+            InstallBrainButton.IsEnabled = true;
+            BrainStatusText.Text = "Модель не запустилась";
+            StatusText.Text = "Ошибка запуска локального мозга";
+            ResultText.Text = ex.Message;
+        }
+    }
+
+    private async void InstallBrain_Click(object sender, RoutedEventArgs e)
+    {
+        if (_brainReady || InstallBrainButton.IsEnabled == false)
+            return;
+
+        InstallBrainButton.IsEnabled = false;
+        InstallBrainButton.Content = "Подготовка…";
+        StatusText.Text = "Скачиваю модель и модуль зрения (около 1,6 ГБ)…";
+        BrainStatusText.Text = "Загрузка модели";
+
+        try
+        {
+            var progress = new Progress<ModelDownloadProgress>(p =>
+            {
+                if (_closing) return;
+                var percent = p.Percent.HasValue ? $"{p.Percent.Value:0}%" : $"{p.DownloadedBytes / 1024d / 1024d:0} МБ";
+                InstallBrainButton.Content = $"Загрузка {percent}";
+                StatusText.Text = $"{p.Stage} — {p.DownloadedBytes / 1024d / 1024d:0} МБ";
+            });
+
+            _activeCommand?.Cancel();
+            await _modelDownloads.EnsureModelsAsync(progress, CancellationToken.None);
+            InstallBrainButton.Content = "Запускаю мозг…";
+            BrainStatusText.Text = "Модели установлены, запуск…";
+            await _runtime.StartAsync();
+
+            _brainReady = true;
+            InstallBrainButton.Content = "Мозг подключён";
+            BrainStatusText.Text = "Локальный мозг работает";
+            StatusText.Text = "Мозг загружен. Теперь можно давать задачи обычным языком.";
+            ResultText.Text = "Локальная мультимодальная модель установлена и запущена. Mozg может анализировать снимки экрана и выбирать следующие действия.";
+        }
+        catch (Exception ex)
+        {
+            InstallBrainButton.IsEnabled = true;
+            InstallBrainButton.Content = "Повторить загрузку";
+            BrainStatusText.Text = "Ошибка установки модели";
+            StatusText.Text = "Не удалось подготовить локальный мозг";
+            ResultText.Text = ex.Message;
+        }
     }
 
     private async void Execute_Click(object sender, RoutedEventArgs e) => await ExecuteCommandAsync();
 
-    private async void CommandBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    private async void CommandBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
@@ -46,15 +137,32 @@ public partial class MainWindow : Window
         _activeCommand?.Cancel();
         _activeCommand?.Dispose();
         _activeCommand = new CancellationTokenSource();
-        StatusText.Text = "Выполняю…";
-        ResultText.Text = "Обработка команды…";
+        var token = _activeCommand.Token;
+
+        StatusText.Text = _brainReady ? "Mozg обдумывает задачу…" : "Выполняю известную команду…";
+        ResultText.Text = _brainReady ? "Смотрю на экран и планирую действия…" : "Обработка команды…";
 
         try
         {
-            var result = await _agent.ExecuteAsync(command, _activeCommand.Token);
+            string result;
+            if (_brainReady)
+            {
+                var progress = new Progress<string>(message =>
+                {
+                    if (!_closing && !token.IsCancellationRequested)
+                        StatusText.Text = message;
+                });
+                result = await _brainAgent.RunTaskAsync(command, progress, token);
+            }
+            else
+            {
+                result = await _agent.ExecuteAsync(command, token);
+            }
+
             ResultText.Text = result;
             StatusText.Text = "Готово";
-            if (_agent.LastActionChangedScreen) await RefreshScreenAsync();
+            if ((_brainReady && _brainAgent.LastActionChangedScreen) || (!_brainReady && _agent.LastActionChangedScreen))
+                await RefreshScreenAsync();
         }
         catch (OperationCanceledException)
         {
