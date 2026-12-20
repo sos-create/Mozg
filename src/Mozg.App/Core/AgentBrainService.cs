@@ -31,8 +31,6 @@ public sealed class AgentBrainService
         await _memory.AppendAsync("user", userGoal, cancellationToken).ConfigureAwait(false);
 
         var previousResult = "Это первый шаг; действий ещё не было.";
-        var transcript = new List<string>();
-
         for (var step = 1; step <= 8; step++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -44,9 +42,6 @@ public sealed class AgentBrainService
 
             var decision = await _brain.DecideAsync(
                 userGoal, step, previousResult, capture.FilePath, elements, memories, cancellationToken).ConfigureAwait(false);
-
-            if (!string.IsNullOrWhiteSpace(decision.Say))
-                transcript.Add(decision.Say.Trim());
 
             if (decision.Done || decision.Action is null)
             {
