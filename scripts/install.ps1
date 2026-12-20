@@ -10,16 +10,29 @@ if (-not (Test-Path (Join-Path $Source "Mozg.exe"))) {
 }
 
 if ([string]::IsNullOrWhiteSpace($DestinationRoot)) {
-    $systemDrive = $env:SystemDrive.TrimEnd(':')
-    $candidates = @(Get-CimInstance Win32_LogicalDisk | Where-Object {
-        $_.DeviceID.TrimEnd(':') -ne $systemDrive -and
-        $_.DriveType -in 2, 3 -and
-        $_.Size -gt 0 -and
-        $_.FreeSpace -gt 3GB
-    } | Sort-Object DeviceID)
+    $candidates = @()
+    # Do not mistake a second internal disk for removable storage. Auto-selection
+    # accepts only disks Windows identifies as USB; explicit DestinationRoot remains
+    # available for managed environments and CI test volumes.
+    foreach ($disk in (Get-Disk -ErrorAction Stop | Where-Object {
+        $_.BusType -eq 'USB' -and -not $_.IsSystem -and -not $_.IsBoot
+    })) {
+        foreach ($partition in (Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | Where-Object DriveLetter)) {
+            $volume = Get-Volume -DriveLetter $partition.DriveLetter -ErrorAction SilentlyContinue
+            if ($volume -and $volume.SizeRemaining -gt 3GB) {
+                $candidates += [pscustomobject]@{
+                    DeviceID = "$($partition.DriveLetter):"
+                    FreeSpace = [long]$volume.SizeRemaining
+                    Size = [long]$volume.Size
+                    VolumeName = $volume.FileSystemLabel
+                }
+            }
+        }
+    }
 
+    $candidates = @($candidates | Sort-Object DeviceID)
     if ($candidates.Count -eq 0) {
-        throw "Не найден внешний накопитель с более чем 3 ГБ свободного места. Подключи внешний диск и повтори установку."
+        throw "Не найден USB-накопитель с более чем 3 ГБ свободного места. Подключи внешний USB-диск или укажи его путь через -DestinationRoot."
     }
 
     Write-Host "Выбери внешний накопитель (системный диск исключён):"
