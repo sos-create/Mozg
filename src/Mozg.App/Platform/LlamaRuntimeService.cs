@@ -122,6 +122,18 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         startInfo.ArgumentList.Add("--jinja");
         startInfo.ArgumentList.Add("--no-webui");
 
+        // Optional fine-tuned LoRA adapters are loaded from the portable data folder.
+        // Only GGUF adapters for this exact base model should be placed here.
+        var adapterDirectory = AppPaths.EnsureDirectory("Adapters");
+        foreach (var adapterPath in Directory.EnumerateFiles(
+                     adapterDirectory, "*.gguf", SearchOption.TopDirectoryOnly)
+                 .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            startInfo.ArgumentList.Add("--lora");
+            startInfo.ArgumentList.Add(adapterPath);
+            WriteRuntimeLog($"Loading LoRA adapter: {Path.GetFileName(adapterPath)}");
+        }
+
         _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         _process.ErrorDataReceived += (_, e) =>
         {

@@ -64,7 +64,12 @@ if (Test-Path $installRoot) {
         throw "Папка назначения уже существует и не похожа на установку Mozg: $installRoot"
     }
     Get-Process -Name Mozg -ErrorAction SilentlyContinue | Stop-Process -Force
-    Remove-Item $installRoot -Recurse -Force
+
+    # Keep persistent user data (memory, settings, tasks and imported adapters).
+    # Replace the program/runtime files only; copy the bundled Data contents over them.
+    Get-ChildItem -LiteralPath $installRoot -Force |
+        Where-Object { $_.Name -ne "Data" } |
+        Remove-Item -Recurse -Force
 }
 New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
 Copy-Item (Join-Path $Source "*") $installRoot -Recurse -Force

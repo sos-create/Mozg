@@ -18,7 +18,7 @@ Mozg bundles the following third-party components. Their source is compiled into
 - License text: whisper.cpp-LICENSE.txt
 
 ## Qwen3-VL-2B-Instruct
-- Model: Qwen3-VL-2B-Instruct GGUF, Q4_K_M language model and Q8_0 visual projector.
+- Model: Qwen3-VL-2B-Instruct GGUF, Q4_K_M language model and Q8_0 visual projector. The complete model files are included in the offline Windows installer.
 - Model repository: https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF
 - Base model: https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct
 - Pinned model revision: d38d39f5972e27cd58023f9b1e9f994b0c85ca47

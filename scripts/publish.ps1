@@ -36,6 +36,45 @@ New-Item -ItemType Directory -Path $cameraOutput -Force | Out-Null
 Get-ChildItem $cameraRuntime -File | Where-Object { $_.Name -ne "MozgCameraSmokeTest.exe" } |
     Copy-Item -Destination $cameraOutput -Force
 
+# Include every model required for an offline first launch. The CI staging step
+# downloads pinned revisions and verifies their SHA-256 before they reach this script.
+$modelSource = Join-Path $root "artifacts/native/Models"
+$modelOutput = Join-Path $output "Data/Models"
+New-Item -ItemType Directory -Path $modelOutput -Force | Out-Null
+$modelAssets = @(
+    @{
+        Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+        Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+    },
+    @{
+        Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+        Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
+    },
+    @{
+        Name = "ggml-base.bin"
+        Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+    }
+)
+foreach ($asset in $modelAssets) {
+    $sourcePath = Join-Path $modelSource $asset.Name
+    if (-not (Test-Path $sourcePath)) {
+        throw "Offline model bundle is missing $sourcePath. Stage the verified model files before publishing."
+    }
+    $actualHash = (Get-FileHash -Path $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -ne $asset.Sha256) {
+        throw "Offline model SHA-256 mismatch for $($asset.Name): expected $($asset.Sha256), received $actualHash"
+    }
+    Copy-Item $sourcePath (Join-Path $modelOutput $asset.Name) -Force
+}
+
+$adapterOutput = Join-Path $output "Data/Adapters"
+New-Item -ItemType Directory -Path $adapterOutput -Force | Out-Null
+$adapterInstructions = Join-Path $root "assets/Adapters/README.txt"
+if (-not (Test-Path $adapterInstructions)) {
+    throw "Adapter instructions were not found: $adapterInstructions"
+}
+Copy-Item $adapterInstructions (Join-Path $adapterOutput "README.txt") -Force
+
 Copy-Item (Join-Path $PSScriptRoot "install.ps1") (Join-Path $output "Install-Mozg.ps1") -Force
 Copy-Item (Join-Path $PSScriptRoot "uninstall.ps1") (Join-Path $output "Uninstall-Mozg.ps1") -Force
 
@@ -50,9 +89,25 @@ $pdb = Join-Path $output "Mozg.pdb"
 if (Test-Path $pdb) { Remove-Item $pdb -Force }
 
 Compress-Archive -Path (Join-Path $output "*") -DestinationPath $zip -Force
-$installedBytes = (Get-ChildItem $output -File -Recurse | Measure-Object -Property Length -Sum).Sum
+$installedBytes = [long](Get-ChildItem $output -File -Recurse | Measure-Object -Property Length -Sum).Sum
+$maximumInstalledBytes = 5_000_000_000
+if ($installedBytes -gt $maximumInstalledBytes) {
+    throw "Установленный комплект превышает лимит 5 GB: $installedBytes bytes."
+}
+
+$modelsInstalledBytes = [long](Get-ChildItem $modelOutput -File -Recurse | Measure-Object -Property Length -Sum).Sum
+Compress-Archive -Path (Join-Path $output "*") -DestinationPath $zip -Force
+$zipBytes = (Get-Item $zip).Length
+# GitHub Release permits a single asset below 2 GiB. Keep a little safety margin.
+$maximumReleaseAssetBytes = 2_000_000_000
+if ($zipBytes -gt $maximumReleaseAssetBytes) {
+    throw "Offline installer ZIP is too large for one GitHub Release asset: $zipBytes bytes."
+}
+
 Write-Host "Папка публикации: $output"
 Write-Host "Размер установленного комплекта: $installedBytes bytes"
+Write-Host "Размер встроенных моделей: $modelsInstalledBytes bytes"
 Write-Host "Архив: $zip"
+Write-Host "Размер ZIP: $zipBytes bytes"
 Get-ChildItem $output -File -Recurse | Select-Object FullName, Length
 Get-Item $zip | Select-Object Name, Length

@@ -6,13 +6,24 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish the complete offline installer as a GitHub Release asset"
+        required: true
+        default: false
+        type: boolean
+      release_tag:
+        description: "Release tag to create or update"
+        required: true
+        default: "mozg-offline-v0.1.0"
+        type: string
 
 concurrency:
   group: moz-build-${{ github.event.pull_request.number || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -109,7 +120,7 @@ jobs:
           if (-not (Test-Path $exe)) { throw "llama-server.exe not found in the pinned CPU runtime." }
           $help = (& $exe --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
-          $required = @("--model", "--mmproj", "--alias", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--threads-batch", "--host", "--port", "--load-mode", "--jinja", "--no-webui")
+          $required = @("--model", "--mmproj", "--alias", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--threads-batch", "--host", "--port", "--load-mode", "--jinja", "--no-webui", "--lora")
           foreach ($flag in $required) {
             if (-not $help.Contains($flag)) { throw "Pinned CPU llama-server help does not expose required runtime flag: $flag" }
           }
@@ -167,6 +178,40 @@ jobs:
             }
             Write-Host "Verified $($asset.Name): $((Get-Item $destination).Length) bytes"
           }
+
+      - name: Stage offline installer model bundle
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
+          $target = Join-Path $PWD "artifacts/native/Models"
+          if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+
+          $assets = @(
+            @{
+              Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+              Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+            },
+            @{
+              Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+              Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
+            },
+            @{
+              Name = "ggml-base.bin"
+              Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+            }
+          )
+          foreach ($asset in $assets) {
+            $sourcePath = Join-Path $source $asset.Name
+            if (-not (Test-Path $sourcePath)) { throw "Verified model fixture is missing: $sourcePath" }
+            $hash = (Get-FileHash -Path $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -ne $asset.Sha256) { throw "Refusing to bundle unverified model $($asset.Name): $hash" }
+            Copy-Item $sourcePath (Join-Path $target $asset.Name) -Force
+          }
+
+          $bundleBytes = [long](Get-ChildItem $target -File | Measure-Object -Property Length -Sum).Sum
+          Write-Host "Offline model bundle staged: $bundleBytes bytes"
+          Get-ChildItem $target -File | Select-Object Name, Length
 
       - name: Smoke test local Whisper model
         shell: pwsh
@@ -413,13 +458,25 @@ jobs:
               (Join-Path $externalRoot ".mozg-portable"),
               (Join-Path $externalRoot "Start-Mozg.cmd"),
               (Join-Path $externalRoot "Remove-Mozg.cmd"),
-              (Join-Path $externalRoot "Uninstall-Mozg.ps1")
+              (Join-Path $externalRoot "Uninstall-Mozg.ps1"),
+              (Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"),
+              (Join-Path $modelDir "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"),
+              (Join-Path $modelDir "ggml-base.bin"),
+              (Join-Path $dataRoot "Adapters/README.txt")
             )) {
-              if (-not (Test-Path $required)) { throw "External-drive installation is missing: $required" }
+              if (-not (Test-Path $required)) { throw "External-drive offline installation is missing: $required" }
             }
 
-            New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
-            Set-Content -Path (Join-Path $modelDir "sentinel.gguf") -Value "test-model-data"
+            $installedModels = @(
+              @{ Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"; Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae" },
+              @{ Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"; Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82" },
+              @{ Name = "ggml-base.bin"; Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe" }
+            )
+            foreach ($model in $installedModels) {
+              $path = Join-Path $modelDir $model.Name
+              $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($hash -ne $model.Sha256) { throw "Installed offline model checksum mismatch: $($model.Name)" }
+            }
             & (Join-Path $externalRoot "Uninstall-Mozg.ps1")
 
             if (Test-Path $externalRoot) { throw "Uninstaller left files on the external target." }
@@ -441,20 +498,38 @@ jobs:
             foreach ($required in @(
               "Mozg.exe", "Install-Mozg.ps1", "Uninstall-Mozg.ps1",
               "LlamaRuntime/llama-server.exe", "SpeechRuntime/whisper-cli.exe",
-              "CameraRuntime/MozgCamera.dll", "Licenses/README.md"
+              "CameraRuntime/MozgCamera.dll", "Licenses/README.md",
+              "Data/Models/Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+              "Data/Models/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
+              "Data/Models/ggml-base.bin",
+              "Data/Adapters/README.txt"
             )) {
-              if ($names -notcontains $required) { throw "Portable ZIP is missing required file: $required" }
+              if ($names -notcontains $required) { throw "Offline ZIP is missing required file: $required" }
             }
-            $modelFiles = $names | Where-Object { $_ -match '(?i)\.gguf$|\.safetensors$|ggml-base\.bin$|Qwen3VL' }
-            if ($modelFiles) { throw "Portable ZIP must not contain model weights: $($modelFiles -join ', ')" }
-            Write-Host "Portable ZIP structure passed. Entries: $($names.Count)"
+            $entries = $archive.Entries
+            $installedBytes = [long](($entries | Measure-Object -Property Length -Sum).Sum)
+            if ($installedBytes -gt 5_000_000_000) { throw "Installed package exceeds the 5 GB limit: $installedBytes bytes" }
+            $zipBytes = (Get-Item $zipPath).Length
+            if ($zipBytes -gt 2_000_000_000) { throw "ZIP exceeds the single-file GitHub Release limit: $zipBytes bytes" }
+            Write-Host "Complete offline ZIP passed. Installed payload: $installedBytes bytes; ZIP: $zipBytes bytes; entries: $($names.Count)"
           }
           finally { $archive.Dispose() }
 
-      - name: Upload portable build
-        uses: actions/upload-artifact@v4
+      - name: Publish offline installer as a GitHub Release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+        uses: softprops/action-gh-release@v2
         with:
-          name: Mozg-win-x64
-          path: artifacts/Mozg-win-x64.zip
-          if-no-files-found: error
-          retention-days: 14
+          tag_name: ${{ inputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: "Mozg offline installer ${{ inputs.release_tag }}"
+          body: |
+            Complete offline Windows x64 installer.
+            Includes the local Qwen3-VL model, vision projector, Whisper speech model,
+            native runtimes, application files, adapter folder and installation scripts.
+            Select an external drive during installation. The installed folder is capped at 5 GB.
+          files: artifacts/Mozg-win-x64.zip
+          fail_on_unmatched_files: true
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
