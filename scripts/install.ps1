@@ -42,8 +42,7 @@ if ($installRoot.StartsWith($systemRoot, [StringComparison]::OrdinalIgnoreCase))
     throw "Установка на системный диск запрещена. Укажи внешний накопитель."
 }
 if (Test-Path $installRoot) {
-    $existingExe = Join-Path $installRoot "Mozg.exe"
-    if (-not (Test-Path $existingExe)) {
+    if (-not (Test-Path (Join-Path $installRoot "Mozg.exe"))) {
         throw "Папка назначения уже существует и не похожа на установку Mozg: $installRoot"
     }
     Get-Process -Name Mozg -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -53,36 +52,20 @@ New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
 Copy-Item (Join-Path $Source "*") $installRoot -Recurse -Force
 New-Item -ItemType File -Path (Join-Path $installRoot ".mozg-portable") -Force | Out-Null
 
-$exe = Join-Path $installRoot "Mozg.exe"
-$startMenu = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs"
-New-Item -ItemType Directory -Path $startMenu -Force | Out-Null
-$ws = New-Object -ComObject WScript.Shell
-$shortcut = $ws.CreateShortcut((Join-Path $startMenu "Mozg.lnk"))
-$shortcut.TargetPath = $exe
-$shortcut.WorkingDirectory = $installRoot
-$shortcut.Description = "Mozg — локальный ИИ на внешнем накопителе"
-$shortcut.Save()
+$startLauncher = Join-Path $installRoot "Start-Mozg.cmd"
+@'
+@echo off
+start "" "%~dp0Mozg.exe"
+'@ | Set-Content -Path $startLauncher -Encoding ASCII
 
-$uninstallScript = Join-Path $installRoot "Uninstall-Mozg.ps1"
-if (Test-Path $uninstallScript) {
-    $remove = $ws.CreateShortcut((Join-Path $startMenu "Mozg Remove.lnk"))
-    $remove.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $remove.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$uninstallScript`""
-    $remove.WorkingDirectory = $env:TEMP
-    $remove.Save()
-}
-$startup = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup"
-$startupShortcut = Join-Path $startup "Mozg.lnk"
-if (-not $NoAutoStart) {
-    New-Item -ItemType Directory -Path $startup -Force | Out-Null
-    $auto = $ws.CreateShortcut($startupShortcut)
-    $auto.TargetPath = $exe
-    $auto.WorkingDirectory = $installRoot
-    $auto.Save()
-} elseif (Test-Path $startupShortcut) {
-    Remove-Item $startupShortcut -Force
-}
+$removeLauncher = Join-Path $installRoot "Remove-Mozg.cmd"
+@'
+@echo off
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Uninstall-Mozg.ps1"
+'@ | Set-Content -Path $removeLauncher -Encoding ASCII
 
 Write-Host "Mozg установлен на внешний накопитель: $installRoot"
-Write-Host "Модели, память, журналы и снимки экрана будут храниться в $installRoot\Data."
-Write-Host "Если накопитель отключён, Mozg не сможет запуститься или получить доступ к данным."
+Write-Host "Все файлы приложения, модели, память, журналы и снимки экрана находятся на этом накопителе."
+Write-Host "Запуск: $startLauncher"
+Write-Host "Удаление: $removeLauncher"
+Write-Host "На системном диске не создаются ярлыки, службы или файлы автозапуска."
