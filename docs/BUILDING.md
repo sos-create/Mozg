@@ -2,18 +2,52 @@
 
 ## Поддерживаемая сборка
 
-Основной способ получить проверенный Windows-комплект — GitHub Actions workflow .github/workflows/build.yml. Он работает на Windows x64 и фиксирует версии нативных компонентов:
+Основной способ получить проверенный Windows-комплект — GitHub Actions workflow `.github/workflows/build.yml`. Он работает на Windows x64 и фиксирует версии нативных компонентов:
 
-- llama.cpp b13504 (commit 53e4a1aa6f88a40e9046d23f43b28e9d6c32b8ee) — официальный Windows x64 CPU runtime, скачанный из GitHub Release и сверенный по SHA-256;
+- llama.cpp b13504 — официальный Windows x64 CPU runtime, скачанный из GitHub Release и сверенный по SHA-256;
 - whisper.cpp v1.9.6 — локальное распознавание речи, собирается из исходников;
 - .NET 10 — WPF-приложение, публикуемое как self-contained win-x64;
 - собственный MozgCamera.dll — Windows Media Foundation / WIC.
 
-Для модели используется один фиксированный комплект Qwen3-VL-2B-Instruct Q4_K_M + mmproj Q8_0. Аппаратные профили и переключение между Q4/Q8 не используются.
+Для модели используется один фиксированный комплект Qwen3-VL-2B-Instruct Q4_K_M, vision projector Q8_0 и Whisper Base. Аппаратные профили и переключение между Q4/Q8 не используются.
 
-CI проверяет SHA-256 официального llama.cpp runtime, компилирует whisper-cli и MozgCamera из исходников, проверяет CLI-параметры, скачивает зафиксированные веса и сверяет SHA-256. Затем выполняются реальные проверки: транскрипция WAV через Whisper, текстовая генерация Qwen3-VL, мультимодальный запрос с двумя PNG, загрузка/перечисление камеры, сборка .NET-приложения, пробная установка, полное удаление и проверка ZIP.
+## Состав офлайн-пакета
 
-Модельные веса используются только как временные тестовые файлы в CI и не добавляются в итоговый архив. В самом приложении они скачиваются по нажатию кнопки и сохраняются в %LOCALAPPDATA%\Mozg\Models.
+Полный ZIP включает веса моделей, так что интернет для первой загрузки не нужен:
+
+| Файл | Проверенный размер |
+|---|---:|
+| Qwen3VL-2B-Instruct-Q4_K_M.gguf | 1,107,409,952 байта |
+| mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf | 445,053,216 байт |
+| ggml-base.bin (Whisper Base) | 147,951,465 байт |
+| **Все модели** | **1,700,414,633 байта** |
+
+В опубликованной проверенной сборке #128:
+- установленный комплект: 1,852,442,087 байт;
+- ZIP: 1,852,451,695 байт;
+- 70 файлов/записей архива;
+- максимальный установленный размер, проверяемый workflow: 5,000,000,000 байт;
+- максимальный размер единого release asset, заданный workflow: 2,000,000,000 байт.
+
+Модели скачиваются скриптом `scripts/stage-models.ps1` из закреплённых ревизий источников. Перед упаковкой и после установки проверяется SHA-256. `scripts/publish.ps1` включает проверенные веса в `Data/Models`, добавляет инструкции в `Data/Adapters`, нативные runtime, лицензии и скрипты установки/удаления.
+
+[Скачать текущий полный ZIP](https://github.com/sos-create/Mozg/releases/download/mozg-offline-v0.1.0/Mozg-win-x64.zip) · [страница релиза](https://github.com/sos-create/Mozg/releases/tag/mozg-offline-v0.1.0).
+
+## Что выполняет CI
+
+CI:
+1. скачивает официальный CPU llama.cpp runtime и проверяет его SHA-256;
+2. собирает whisper-cli и проверяет используемые аргументы командной строки;
+3. скачивает и проверяет SHA-256 всех трёх модельных файлов;
+4. запускает Whisper на тестовом WAV и проверяет, что транскрипция не пустая;
+5. запускает Qwen3-VL для текстового запроса и мультимодального запроса с двумя PNG;
+6. собирает MozgCamera.dll и выполняет smoke test native-модуля;
+7. собирает WPF-приложение .NET 10 и публикует self-contained win-x64 комплект;
+8. устанавливает пакет в изолированную тестовую папку на внешнем диске, проверяет сохранение памяти и пользовательского адаптера при обновлении, удаляет старые веса и проверяет полное удаление;
+9. проверяет состав архива, число записей и ограничения по размеру;
+10. публикует ZIP как GitHub Release asset.
+
+Тест транскрипции использует заранее подготовленный WAV-файл. Он не включает физический микрофон runner'а и не заменяет проверку разрешений и оборудования на реальном Windows-ПК.
 
 ## Локальные требования
 
@@ -26,27 +60,22 @@ CI проверяет SHA-256 официального llama.cpp runtime, ком
 
 Отдельно устанавливать Vulkan SDK и графические драйверы для работы модели не нужно. Программа использует CPU-only runtime и не пытается запускать GPU.
 
-Локальная публикация scripts/publish.ps1 ожидает заранее staged native runtime:
+Локальная публикация `scripts/publish.ps1` ожидает заранее staged native runtime:
 
-- artifacts/native/LlamaRuntime — официальный CPU llama-server.exe и его DLL;
-- artifacts/native/SpeechRuntime — whisper-cli.exe и DLL;
-- artifacts/native/CameraRuntime — MozgCamera.dll.
+- `artifacts/native/LlamaRuntime` — официальный CPU llama-server.exe и его DLL;
+- `artifacts/native/SpeechRuntime` — whisper-cli.exe и DLL;
+- `artifacts/native/CameraRuntime` — MozgCamera.dll.
 
-После staging runtime:
+Скрипт автоматически скачает недостающие веса моделей и сверит их контрольные суммы. После staging runtime:
 
     dotnet build src/Mozg.App/Mozg.App.csproj -c Release
     ./scripts/publish.ps1 -Runtime win-x64
 
-Скрипт создаёт self-contained папку artifacts/publish и ZIP artifacts/Mozg-win-x64.zip. Модельные веса в архив не включаются.
+Скрипт создаёт self-contained папку `artifacts/publish` и ZIP `artifacts/Mozg-win-x64.zip`. В отличие от CI build без offline package, текущий `publish.ps1` включает проверенные модельные файлы в итоговый ZIP.
 
-## Содержимое ZIP
+## Установка и обновление
 
-В архиве должны быть:
+Распакуй ZIP и запусти `Install-Mozg.ps1`. При автоматическом выборе установщик предлагает USB-накопители с достаточным свободным местом и исключает системный/загрузочный диск. Все файлы программы и папка `Data` располагаются в одной папке `Mozg` на выбранном носителе.
 
-- Mozg.exe, Install-Mozg.ps1, Uninstall-Mozg.ps1;
-- LlamaRuntime/llama-server.exe и CPU-библиотеки без Vulkan backend;
-- SpeechRuntime/whisper-cli.exe и библиотеки;
-- CameraRuntime/MozgCamera.dll;
-- Licenses и тексты лицензий.
+При обновлении каталог `Data` сохраняется, в том числе память, настройки, задачи и пользовательские LoRA-файлы. Установщик удаляет только перечисленные устаревшие версии встроенных Q8-моделей. Запуск приложения выполняется вручную через `Start-Mozg.cmd`; автоматический запуск Windows не регистрируется. `Remove-Mozg.cmd` запускает деинсталлятор.
 
-В архиве не должно быть GGUF или Whisper model weights. Весовые файлы скачиваются после установки. CI проверяет оба условия перед загрузкой артефакта.
