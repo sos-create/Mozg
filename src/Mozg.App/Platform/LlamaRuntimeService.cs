@@ -128,6 +128,11 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         startInfo.ArgumentList.Add("mozg-local");
         startInfo.ArgumentList.Add("--ctx-size");
         startInfo.ArgumentList.Add("8192");
+        // Windows stack-overflow crashes have been reproduced in mmap loading
+        // for the maintained Qwen3-VL GGUF. The 2B Q8 model fits in ordinary RAM,
+        // so use read-based loading to keep both Vulkan and CPU fallback stable.
+        startInfo.ArgumentList.Add("--load-mode");
+        startInfo.ArgumentList.Add("none");
         startInfo.ArgumentList.Add("--batch-size");
         startInfo.ArgumentList.Add("512");
         startInfo.ArgumentList.Add("--ubatch-size");

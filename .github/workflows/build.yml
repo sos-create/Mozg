@@ -103,7 +103,7 @@ jobs:
           if (-not $exe) { throw "llama-server.exe not found for argument smoke test" }
           $help = (& $exe.FullName --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
-          $required = @("--model", "--mmproj", "--alias", "--device", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--jinja", "--no-webui", "--no-mmproj-offload")
+          $required = @("--model", "--mmproj", "--alias", "--device", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--load-mode", "--jinja", "--no-webui", "--no-mmproj-offload")
           foreach ($flag in $required) {
             if (-not $help.Contains($flag)) { throw "llama-server help does not expose required runtime flag: $flag" }
           }
@@ -292,7 +292,7 @@ jobs:
               "--alias", "mozg-local", "--ctx-size", "8192",
               "--batch-size", "512", "--ubatch-size", "128",
               "--threads", "4", "--n-gpu-layers", "0",
-              "--jinja", "--no-webui"
+              "--load-mode", "none", "--jinja", "--no-webui"
             )
             $server = Start-MozgServer -Tag "text" -Arguments $textArguments
 
@@ -326,7 +326,7 @@ jobs:
               "--batch-size", "512", "--ubatch-size", "128",
               "--image-max-tokens", "1024", "--threads", "4",
               "--n-gpu-layers", "0", "--no-mmproj-offload",
-              "--jinja", "--no-webui"
+              "--load-mode", "none", "--jinja", "--no-webui"
             )
             $server = Start-MozgServer -Tag "vision" -Arguments $visionArguments
 
