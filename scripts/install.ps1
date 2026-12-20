@@ -1,11 +1,14 @@
-param([string]$Source = (Join-Path (Split-Path -Parent $PSScriptRoot) "artifacts/publish"), [switch]$AutoStart)
+param([string]$Source = $PSScriptRoot, [switch]$AutoStart)
 $ErrorActionPreference = "Stop"
 $installRoot = Join-Path $env:LOCALAPPDATA "Programs/Mozg"
 $exe = Join-Path $installRoot "Mozg.exe"
 $startMenu = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs"
 $shortcutPath = Join-Path $startMenu "Mozg.lnk"
+$uninstallShortcutPath = Join-Path $startMenu "Удалить Mozg.lnk"
 
-if (-not (Test-Path (Join-Path $Source "Mozg.exe"))) { throw "Не найден Mozg.exe в '$Source'. Сначала запусти scripts/publish.ps1." }
+if (-not (Test-Path (Join-Path $Source "Mozg.exe"))) {
+    throw "Не найден Mozg.exe в '$Source'. Укажи папку публикации или распакуй ZIP и запусти Install-Mozg.ps1."
+}
 if (Test-Path $installRoot) { Remove-Item $installRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
 Copy-Item (Join-Path $Source "*") $installRoot -Recurse -Force
@@ -17,6 +20,16 @@ $shortcut.WorkingDirectory = $installRoot
 $shortcut.Description = "Mozg — локальное управление компьютером"
 $shortcut.Save()
 
+$uninstallScript = Join-Path $installRoot "Uninstall-Mozg.ps1"
+if (Test-Path $uninstallScript) {
+    $removeLink = $ws.CreateShortcut($uninstallShortcutPath)
+    $removeLink.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $removeLink.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$uninstallScript`""
+    $removeLink.WorkingDirectory = $env:TEMP
+    $removeLink.Description = "Полное удаление Mozg и его локальных данных"
+    $removeLink.Save()
+}
+
 if ($AutoStart) {
     $startup = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup"
     $auto = $ws.CreateShortcut((Join-Path $startup "Mozg.lnk"))
@@ -24,6 +37,7 @@ if ($AutoStart) {
     $auto.WorkingDirectory = $installRoot
     $auto.Save()
 }
+
 Write-Host "Mozg установлен: $exe"
-Write-Host "Данные, память, снимки экрана и будущие модели находятся в %LOCALAPPDATA%/Mozg."
-Write-Host "Для полного удаления запусти scripts/uninstall.ps1."
+Write-Host "Данные, память, снимки экрана и модели находятся в %LOCALAPPDATA%/Mozg."
+Write-Host "Для удаления выбери «Удалить Mozg» в меню «Пуск» или запусти Uninstall-Mozg.ps1."
