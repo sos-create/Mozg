@@ -180,8 +180,9 @@ public sealed class AgentBrainService
                 userGoal, startedAt, DateTimeOffset.Now, step, previousResult,
                 successfulActionHistory.ToArray(), hadFailedAction), cancellationToken).ConfigureAwait(false);
 
-            if (action.Type.Equals("search_web", StringComparison.OrdinalIgnoreCase) ||
-                action.Type.Equals("read_url", StringComparison.OrdinalIgnoreCase))
+            if (execution.Succeeded &&
+                (action.Type.Equals("search_web", StringComparison.OrdinalIgnoreCase) ||
+                 action.Type.Equals("read_url", StringComparison.OrdinalIgnoreCase)))
             {
                 var source = action.Type.Equals("read_url", StringComparison.OrdinalIgnoreCase)
                     ? action.Url

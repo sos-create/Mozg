@@ -103,11 +103,11 @@ jobs:
           if (-not $exe) { throw "llama-server.exe not found for argument smoke test" }
           $help = (& $exe.FullName --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
-          $required = @("--model", "--mmproj", "--alias", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--jinja", "--no-webui", "--no-mmproj-offload")
+          $required = @("--model", "--mmproj", "--alias", "--device", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--jinja", "--no-webui", "--no-mmproj-offload")
           foreach ($flag in $required) {
             if (-not $help.Contains($flag)) { throw "llama-server help does not expose required runtime flag: $flag" }
           }
-          $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 99 --ctx-size 8192 --batch-size 512 --ubatch-size 128 --image-max-tokens 1024 --threads 4 --host 127.0.0.1 --port 38911 --jinja --no-webui --no-mmproj-offload 2>&1 | Out-String)
+          $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --device Vulkan0 --n-gpu-layers 99 --ctx-size 8192 --batch-size 512 --ubatch-size 128 --image-max-tokens 1024 --threads 4 --host 127.0.0.1 --port 38911 --jinja --no-webui --no-mmproj-offload 2>&1 | Out-String)
           if ($LASTEXITCODE -eq 0) { throw "llama-server unexpectedly started with nonexistent model files" }
           if ($probe -match "(?i)unknown argument|unrecognized option|invalid value|invalid integer|unknown option|missing value") {
             throw "Mozg runtime arguments are not accepted by this llama-server build: $probe"
@@ -207,7 +207,15 @@ jobs:
       - name: Smoke test Qwen3-VL text and image understanding
         shell: pwsh
         run: |
-          $runtime = Join-Path $PWD "artifacts/native/LlamaRuntime"
+          $bundledRuntime = Join-Path $PWD "artifacts/native/LlamaRuntime"
+          $runtime = Join-Path $env:RUNNER_TEMP "MozgCpuRuntime"
+          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
+          Get-ChildItem $bundledRuntime -File | Where-Object {
+            -not ($_.Extension -ieq ".dll" -and $_.Name -match "(?i)vulkan")
+          } | Copy-Item -Destination $runtime -Force
+          if (Get-ChildItem $runtime -Filter "*vulkan*.dll" -File) {
+            throw "CPU smoke runtime unexpectedly contains a Vulkan backend DLL."
+          }
           $serverExe = Join-Path $runtime "llama-server.exe"
           $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
           $model = Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"

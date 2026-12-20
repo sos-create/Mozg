@@ -138,8 +138,16 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         startInfo.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount - 1, 2, 8).ToString());
         startInfo.ArgumentList.Add("--n-gpu-layers");
         startInfo.ArgumentList.Add(useGpuAuto ? "99" : "0");
-        if (!useGpuAuto)
-            startInfo.ArgumentList.Add("--no-mmproj-offload");
+        // Vision projector stays on CPU to reduce VRAM pressure and avoid driver-specific
+        // multimodal offload faults. Language layers still use Vulkan when the device exists.
+        startInfo.ArgumentList.Add("--no-mmproj-offload");
+        if (useGpuAuto)
+        {
+            // Require a real Vulkan device. Without this, llama.cpp may silently ignore
+            // --n-gpu-layers and make the UI incorrectly claim that the GPU is active.
+            startInfo.ArgumentList.Add("--device");
+            startInfo.ArgumentList.Add("Vulkan0");
+        }
         startInfo.ArgumentList.Add("--jinja");
         startInfo.ArgumentList.Add("--no-webui");
 

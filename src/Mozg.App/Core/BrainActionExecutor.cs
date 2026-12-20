@@ -69,6 +69,8 @@ public sealed class BrainActionExecutor
                         return ActionExecutionResult.Failure("Модель не указала клавиши.");
                     if (IsBlockedShortcut(action.Combo))
                         return ActionExecutionResult.Failure($"Остановлена потенциально опасная комбинация клавиш: {action.Combo}.");
+                    if (_uiAutomation.IsFocusedPasswordField(out var keyPasswordField))
+                        return ActionExecutionResult.Failure($"Нажатие клавиш заблокировано: в фокусе поле пароля «{keyPasswordField}». Ввод паролей выполняй вручную.");
                     if (IncludesEnterKey(action.Combo) && _uiAutomation.IsFocusedElementSensitive(out var focusedContext))
                         return ActionExecutionResult.Failure($"Нажатие Enter заблокировано: фокус находится внутри потенциально необратимой операции («{focusedContext}»). Проверь и подтверди её вручную.");
                     _input.PressKeyCombo(action.Combo);
@@ -79,6 +81,8 @@ public sealed class BrainActionExecutor
                         return ActionExecutionResult.Failure("Модель не указала клавиши для удержания.");
                     if (!IsSafeGameKeyCombo(action.Combo))
                         return ActionExecutionResult.Failure($"Комбинация «{action.Combo}» не разрешена для удержания.");
+                    if (_uiAutomation.IsFocusedPasswordField(out var holdPasswordField))
+                        return ActionExecutionResult.Failure($"Удержание клавиш заблокировано: в фокусе поле пароля «{holdPasswordField}». Ввод паролей выполняй вручную.");
                     await _input.HoldKeyComboAsync(action.Combo, action.Milliseconds, cancellationToken).ConfigureAwait(false);
                     return ActionExecutionResult.Success($"Удерживал {action.Combo} {Math.Clamp(action.Milliseconds, 100, 1800)} мс.");
 
@@ -176,8 +180,9 @@ public sealed class BrainActionExecutor
     private static bool IsBlockedShortcut(string combo)
     {
         var normalized = combo.Replace(" ", "").ToLowerInvariant();
-        return normalized is "win+r" or "windows+r" or "shift+delete" or "ctrl+alt+delete" or
-            "control+alt+delete" or "alt+f4" or "win+x";
+        return normalized is "delete" or "del" or "ctrl+delete" or "control+delete" or
+            "ctrl+shift+delete" or "control+shift+delete" or "shift+delete" or "shift+del" or
+            "win+r" or "windows+r" or "ctrl+alt+delete" or "control+alt+delete" or "alt+f4" or "win+x";
     }
 
     private static ActionExecutionResult OpenAllowedApplication(string target)
