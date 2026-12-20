@@ -17,6 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 120
     steps:
       - name: Checkout Mozg
         uses: actions/checkout@v4
@@ -42,7 +43,7 @@ jobs:
       - name: Build whisper-cli
         shell: pwsh
         run: |
-          cmake --build external/whisper.cpp/build --config Release --target whisper-cli --parallel
+          cmake --build external/whisper.cpp/build --config Release --target whisper-cli --parallel 2
           if ($LASTEXITCODE -ne 0) { throw "whisper-cli build failed" }
           $exe = Get-ChildItem external/whisper.cpp/build -Filter "whisper-cli.exe" -File -Recurse | Select-Object -First 1
           if (-not $exe) { throw "whisper-cli.exe not found after build" }
@@ -316,7 +317,7 @@ jobs:
       - name: Build native camera module and smoke test
         shell: pwsh
         run: |
-          cmake --build native/MozgCamera/build --config Release --parallel
+          cmake --build native/MozgCamera/build --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { throw "MozgCamera native build failed" }
           $cameraDll = Get-ChildItem native/MozgCamera/build -Filter "MozgCamera.dll" -File -Recurse | Select-Object -First 1
           $smokeExe = Get-ChildItem native/MozgCamera/build -Filter "MozgCameraSmokeTest.exe" -File -Recurse | Select-Object -First 1
