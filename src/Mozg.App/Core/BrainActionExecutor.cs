@@ -64,6 +64,10 @@ public sealed class BrainActionExecutor
                 case "type":
                     if (string.IsNullOrEmpty(action.Text))
                         return ActionExecutionResult.Failure("Модель не указала текст.");
+                    if ((action.Text.Contains('\n') || action.Text.Contains('\r')) &&
+                        !RequestSensitiveActionApproval(
+                            "Mozg собирается ввести текст с переводом строки. В некоторых приложениях это может отправить сообщение или форму. Разрешить ввод этого текста?"))
+                        return ActionExecutionResult.Failure("Многострочный ввод отменён пользователем.");
                     if (_uiAutomation.IsFocusedPasswordField(out var passwordField))
                         return ActionExecutionResult.Failure($"Ввод заблокирован: в фокусе поле пароля «{passwordField}». Ввод паролей выполняй вручную.");
                     _input.TypeText(action.Text);
@@ -103,6 +107,12 @@ public sealed class BrainActionExecutor
                         return ActionExecutionResult.Failure($"Комбинация «{action.Combo}» не разрешена для удержания.");
                     if (_uiAutomation.IsFocusedPasswordField(out var holdPasswordField))
                         return ActionExecutionResult.Failure($"Удержание клавиш заблокировано: в фокусе поле пароля «{holdPasswordField}». Ввод паролей выполняй вручную.");
+                    if (action.Combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Any(key => key.Equals("space", StringComparison.OrdinalIgnoreCase) ||
+                                    key.Equals("пробел", StringComparison.OrdinalIgnoreCase)) &&
+                        !RequestSensitiveActionApproval(
+                            "Mozg собирается удерживать пробел. Если фокус находится на кнопке, это может активировать её и отправить/подтвердить действие. Разрешить?"))
+                        return ActionExecutionResult.Failure("Удержание пробела отменено пользователем.");
                     await _input.HoldKeyComboAsync(action.Combo, action.Milliseconds, cancellationToken).ConfigureAwait(false);
                     return ActionExecutionResult.Success($"Удерживал {action.Combo} {Math.Clamp(action.Milliseconds, 100, 1800)} мс.");
 
