@@ -9,12 +9,15 @@ public sealed class BrainActionExecutor
     private readonly DesktopInputService _input;
     private readonly WindowService _windows;
     private readonly UiAutomationService _uiAutomation;
+    private readonly ScreenCaptureService _screenCapture;
 
-    public BrainActionExecutor(DesktopInputService input, WindowService windows, UiAutomationService uiAutomation)
+    public BrainActionExecutor(DesktopInputService input, WindowService windows, UiAutomationService uiAutomation,
+        ScreenCaptureService screenCapture)
     {
         _input = input;
         _windows = windows;
         _uiAutomation = uiAutomation;
+        _screenCapture = screenCapture;
     }
 
     public async Task<string> ExecuteAsync(BrainAction action, CancellationToken cancellationToken = default)
@@ -23,12 +26,17 @@ public sealed class BrainActionExecutor
         switch (action.Type.Trim().ToLowerInvariant())
         {
             case "click":
-                _input.Click(action.X, action.Y);
-                return $"Щелчок мышью выполнен в точке {action.X},{action.Y}.";
-
             case "double_click":
-                _input.Click(action.X, action.Y, count: 2);
-                return $"Двойной щелчок выполнен в точке {action.X},{action.Y}.";
+                var bounds = _screenCapture.GetVirtualScreenBounds();
+                if (action.X < 0 || action.Y < 0 || action.X >= bounds.Width || action.Y >= bounds.Height)
+                    return $"Координаты ({action.X},{action.Y}) находятся за пределами снимка экрана.";
+                var absoluteX = bounds.Left + action.X;
+                var absoluteY = bounds.Top + action.Y;
+                if (IsSensitiveTarget(absoluteX, absoluteY))
+                    return "Остановил клик: рядом находится элемент, связанный с удалением, оплатой, покупкой, отправкой или публикацией. Нужна отдельная явная команда пользователя.";
+                var doubleClick = action.Type.Equals("double_click", StringComparison.OrdinalIgnoreCase);
+                _input.Click(absoluteX, absoluteY, count: doubleClick ? 2 : 1);
+                return $"{(doubleClick ? "Двойной щелчок" : "Щелчок")} мышью выполнен в точке снимка {action.X},{action.Y}.";
 
             case "type":
                 if (string.IsNullOrEmpty(action.Text)) return "Модель не указала текст.";
@@ -37,6 +45,8 @@ public sealed class BrainActionExecutor
 
             case "key":
                 if (string.IsNullOrWhiteSpace(action.Combo)) return "Модель не указала клавиши.";
+                if (IsBlockedShortcut(action.Combo))
+                    return $"Остановлена потенциально опасная комбинация клавиш: {action.Combo}.";
                 _input.PressKeyCombo(action.Combo);
                 return $"Нажата комбинация {action.Combo}.";
 
@@ -70,6 +80,29 @@ public sealed class BrainActionExecutor
             default:
                 return $"Действие «{action.Type}» не разрешено в текущей версии.";
         }
+    }
+
+
+    private bool IsSensitiveTarget(int x, int y)
+    {
+        string[] sensitiveWords = ["удалить", "delete", "remove", "оплатить", "pay", "купить", "buy",
+            "заказать", "purchase", "отправить", "send", "publish", "опубликовать", "подтвердить оплату"];
+        foreach (var element in _uiAutomation.GetVisibleElements(250))
+        {
+            if (!sensitiveWords.Any(word => element.Name.Contains(word, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            if (x >= element.X && x <= element.X + element.Width &&
+                y >= element.Y && y <= element.Y + element.Height)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsBlockedShortcut(string combo)
+    {
+        var normalized = combo.Replace(" ", "").ToLowerInvariant();
+        return normalized is "win+r" or "windows+r" or "shift+delete" or "ctrl+alt+delete" or
+            "control+alt+delete" or "alt+f4" or "win+x";
     }
 
     private static string OpenAllowedApplication(string target)
