@@ -20,7 +20,8 @@ public partial class MainWindow : Window
     private MozgAppSettings _settings = new();
     private readonly CameraCaptureService _camera = new();
     private readonly AgentCommandProcessor _agent;
-    private readonly ModelDownloadService _modelDownloads = new();
+    private readonly HardwareProfileService _hardwareProfile;
+    private readonly ModelDownloadService _modelDownloads;
     private readonly MicrophoneCaptureService _microphone = new();
     private readonly SpeechOutputService _speaker = new();
     private readonly WhisperCliService _whisper;
@@ -35,6 +36,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        _hardwareProfile = new HardwareProfileService();
+        _modelDownloads = new ModelDownloadService(_hardwareProfile);
+        HardwareProfileText.Text = _hardwareProfile.Current.UserSummary;
+        SetDownloadButtonLabel();
 
         _agent = new AgentCommandProcessor(_screenCapture, _windows, _uiAutomation, _memory);
         _whisper = new WhisperCliService(_modelDownloads);
@@ -74,8 +80,12 @@ public partial class MainWindow : Window
         };
     }
 
+    private void SetDownloadButtonLabel() =>
+        InstallBrainButton.Content = $"Загрузить мозг (~{_modelDownloads.TotalDownloadGb:0.00} ГБ)";
+
     private async Task InitializeBrainIfPresentAsync()
     {
+        SetDownloadButtonLabel();
         if (!_modelDownloads.AreModelsInstalled)
         {
             BrainStatusText.Text = "Модели не установлены";
@@ -101,7 +111,7 @@ public partial class MainWindow : Window
             _brainReady = true;
             InstallBrainButton.Content = "Мозг подключён";
             BrainStatusText.Text = _runtime.UsingCpuFallback
-                ? "Локальный мозг работает в CPU-режиме (Vulkan недоступен)"
+                ? "Локальный мозг работает в CPU-режиме по профилю оборудования"
                 : "Локальный мозг работает: Vulkan GPU";
             StatusText.Text = "Мозг загружен. Можно ставить задачи обычным языком.";
         }
@@ -126,7 +136,7 @@ public partial class MainWindow : Window
 
         InstallBrainButton.IsEnabled = false;
         InstallBrainButton.Content = "Подготовка…";
-        StatusText.Text = "Скачиваю модели (около 2,43 ГБ)…";
+        StatusText.Text = $"Скачиваю модели (около {_modelDownloads.TotalDownloadGb:0.00} ГБ)…";
         BrainStatusText.Text = "Загрузка локальных моделей";
 
         try
@@ -162,7 +172,7 @@ public partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             InstallBrainButton.IsEnabled = true;
-            InstallBrainButton.Content = "Скачать мозг (~2,43 ГБ)";
+            SetDownloadButtonLabel();
             BrainStatusText.Text = "Загрузка остановлена; частично скачанные файлы сохранены для продолжения.";
             StatusText.Text = "Загрузка локальных моделей отменена";
             ResultText.Text = "Остановлено. При следующей загрузке Mozg продолжит с сохранённых временных файлов.";

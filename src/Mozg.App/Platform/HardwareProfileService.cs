@@ -55,15 +55,16 @@ public sealed class HardwareProfileService
         var adapter = FindDiscreteAdapter();
         var onBattery = ReadBatteryState();
         var hasDiscreteGpu = adapter is { DedicatedMemoryBytes: >= 3_000_000_000UL };
+        var enoughVramForQ8 = adapter is { DedicatedMemoryBytes: >= 6_000_000_000UL };
 
         var economy = logicalProcessors <= 4 || totalMemory < 12 * Gb;
         var performance = logicalProcessors >= 12 && totalMemory >= 24 * Gb;
         var profileName = economy ? "экономичный" : performance ? "производительный" : "сбалансированный";
 
-        // Low-power 4-core laptops (Intel N150/N100) use Q4 and CPU-only inference.
-        // A genuine discrete GPU with sufficient dedicated VRAM may justify Q8/Vulkan.
-        var useQ4 = !hasDiscreteGpu && (logicalProcessors <= 6 || totalMemory <= 16 * Gb);
+        // Small CPU-only devices use Q4. Q8 is reserved for a discrete GPU with
+        // at least 6 GB dedicated VRAM, sufficient system RAM and AC power.
         var tryVulkan = hasDiscreteGpu && !onBattery;
+        var useQ4 = !tryVulkan || !enoughVramForQ8 || totalMemory < 16 * Gb;
 
         int threads;
         int context;

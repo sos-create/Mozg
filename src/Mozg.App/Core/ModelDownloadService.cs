@@ -25,6 +25,7 @@ public sealed class ModelDownloadService
     public string LanguageModelPath => Path.Combine(_modelDirectory, LanguageAsset.FileName);
     public string VisionProjectorPath => Path.Combine(_modelDirectory, VisionAsset.FileName);
     public string WhisperModelPath => Path.Combine(_modelDirectory, ModelCatalog.WhisperBase.FileName);
+    public HardwareProfile Hardware => _hardware.Current;
     public double TotalDownloadGb => ModelCatalog.GetTotalDownloadBytes(_hardware.Current) / 1_000_000_000d;
 
     public bool AreModelsInstalled =>

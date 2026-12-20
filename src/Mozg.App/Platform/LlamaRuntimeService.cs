@@ -54,8 +54,34 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
 
             StopProcess();
             _port = ReserveLoopbackPort();
-            UsingCpuFallback = false;
 
+            // Do not probe a Vulkan backend on CPU-only or battery-powered profiles.
+            // This avoids false GPU status and prevents loading a backend the profile rejected.
+            if (!_models.Hardware.Tuning.TryVulkan)
+            {
+                UsingCpuFallback = true;
+                try
+                {
+                    await StartServerAsync(useGpuAuto: false, cancellationToken).ConfigureAwait(false);
+                    await ValidateInferenceAsync(cancellationToken).ConfigureAwait(false);
+                    WriteRuntimeLog($"Local model server passed inference validation in CPU mode using profile '{_models.Hardware.Tuning.ProfileName}'.");
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    StopProcess();
+                    throw;
+                }
+                catch (Exception cpuError)
+                {
+                    StopProcess();
+                    throw new InvalidOperationException(
+                        "Не удалось запустить локальную модель в CPU-режиме, выбранном профилем оборудования. Проверь Logs/llama-runtime.log.",
+                        cpuError);
+                }
+            }
+
+            UsingCpuFallback = false;
             try
             {
                 await StartServerAsync(useGpuAuto: true, cancellationToken).ConfigureAwait(false);
@@ -127,20 +153,20 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         startInfo.ArgumentList.Add("--alias");
         startInfo.ArgumentList.Add("mozg-local");
         startInfo.ArgumentList.Add("--ctx-size");
-        startInfo.ArgumentList.Add("8192");
+        startInfo.ArgumentList.Add(_models.Hardware.Tuning.ContextSize.ToString());
         // Windows stack-overflow crashes have been reproduced in mmap loading
         // for the maintained Qwen3-VL GGUF. The 2B Q8 model fits in ordinary RAM,
         // so use read-based loading to keep both Vulkan and CPU fallback stable.
         startInfo.ArgumentList.Add("--load-mode");
         startInfo.ArgumentList.Add("none");
         startInfo.ArgumentList.Add("--batch-size");
-        startInfo.ArgumentList.Add("512");
+        startInfo.ArgumentList.Add(_models.Hardware.Tuning.BatchSize.ToString());
         startInfo.ArgumentList.Add("--ubatch-size");
-        startInfo.ArgumentList.Add("128");
+        startInfo.ArgumentList.Add(_models.Hardware.Tuning.MicroBatchSize.ToString());
         startInfo.ArgumentList.Add("--image-max-tokens");
-        startInfo.ArgumentList.Add("1024");
+        startInfo.ArgumentList.Add(_models.Hardware.Tuning.ImageMaxTokens.ToString());
         startInfo.ArgumentList.Add("--threads");
-        startInfo.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount - 1, 2, 8).ToString());
+        startInfo.ArgumentList.Add(_models.Hardware.Tuning.Threads.ToString());
         startInfo.ArgumentList.Add("--n-gpu-layers");
         startInfo.ArgumentList.Add(useGpuAuto ? "99" : "0");
         // Vision projector stays on CPU to reduce VRAM pressure and avoid driver-specific
