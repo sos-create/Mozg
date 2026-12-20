@@ -159,7 +159,7 @@ public partial class MainWindow : Window
             _brainReady = true;
             InstallBrainButton.Content = "Мозг подключён";
             BrainStatusText.Text = _runtime.UsingCpuFallback
-                ? "Локальный мозг работает в CPU-режиме (Vulkan недоступен)"
+                ? "Локальный мозг работает в CPU-режиме по профилю оборудования"
                 : "Локальный мозг работает: Vulkan GPU";
             StatusText.Text = "Мозг загружен. Теперь можно давать задачи обычным языком.";
             ResultText.Text = "Локальная мультимодальная модель установлена и запущена. Mozg анализирует снимки экрана и выбирает следующие действия.";

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Mozg.Platform;
 
+using System.Net.Http;
 namespace Mozg.Core;
 
 public sealed class LocalBrainClient

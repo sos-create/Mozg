@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Mozg.Core;
 
+using System.Net.Http;
 namespace Mozg.Platform;
 
 public sealed class LlamaRuntimeService : IAsyncDisposable

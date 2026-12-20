@@ -1,3 +1,4 @@
+using Mozg.Platform;
 namespace Mozg.Core;
 
 public sealed record ModelAsset(string FileName, Uri DownloadUri, long ExpectedSizeBytes, string Purpose, string ExpectedSha256);

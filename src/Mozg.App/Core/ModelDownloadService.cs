@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using Mozg.Platform;
 
+using System.Net.Http;
 namespace Mozg.Core;
 
 public sealed record ModelDownloadProgress(string FileName, long DownloadedBytes, long? TotalBytes, string Stage)
