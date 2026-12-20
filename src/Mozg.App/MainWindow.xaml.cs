@@ -202,7 +202,6 @@ public partial class MainWindow : Window
         _settings = _settings with { ContinuousListeningEnabled = true };
         await _settingsStore.SaveAsync(_settings);
         BeginContinuousListening();
-        await Task.CompletedTask;
     }
 
     private void BeginContinuousListening()
@@ -273,10 +272,6 @@ public partial class MainWindow : Window
                 // A completely silent segment can produce no transcript file.
                 continue;
             }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
             catch (Exception ex)
             {
                 ResultText.Text = $"Ошибка голосового режима: {ex.Message}";
@@ -319,7 +314,7 @@ public partial class MainWindow : Window
 
     private static bool IsStopListeningCommand(string command)
     {
-        var normalized = command.Trim().ToLowerInvariant();
+        var normalized = command.Trim().TrimEnd('.', '!', '?', ',', '—').ToLowerInvariant();
         return normalized is "стоп" or "остановись" or "перестань слушать" or
             "выключи прослушивание" or "не слушай" or "хватит слушать";
     }
