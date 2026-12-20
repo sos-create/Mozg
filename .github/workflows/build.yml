@@ -46,8 +46,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "whisper-cli build failed" }
           $exe = Get-ChildItem external/whisper.cpp/build -Filter "whisper-cli.exe" -File -Recurse | Select-Object -First 1
           if (-not $exe) { throw "whisper-cli.exe not found after build" }
-          & $exe.FullName --help
+          $whisperHelp = (& $exe.FullName --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "whisper-cli smoke test failed" }
+          $requiredWhisperFlags = @("-m", "-f", "-l", "-t", "-otxt", "-of", "-np", "-nt", "-sns", "-nf")
+          foreach ($flag in $requiredWhisperFlags) {
+            if (-not $whisperHelp.Contains($flag)) { throw "whisper-cli does not expose required runtime flag: $flag" }
+          }
+          Write-Host "whisper-cli accepted the command-line options used by Mozg."
 
       - name: Stage native speech engine
         shell: pwsh
@@ -80,7 +85,7 @@ jobs:
 
       - name: Configure native inference engine
         shell: pwsh
-        run: cmake -S external/llama.cpp -B external/llama.cpp/build -A x64 -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_CURL=OFF -DLLAMA_SUBPROCESS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+        run: cmake -S external/llama.cpp -B external/llama.cpp/build -A x64 -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_CURL=OFF -DLLAMA_SUBPROCESS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build llama-server
         shell: pwsh
         run: |
