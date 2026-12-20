@@ -100,6 +100,9 @@ static HRESULT SaveRgb32AsPng(
             source + static_cast<size_t>(sourceRow) * stride,
             rowBytes);
     }
+    // MFVideoFormat_RGB32 leaves the alpha byte undefined; PNG BGRA needs opaque alpha.
+    for (size_t offset = 3; offset < pixels.size(); offset += 4)
+        pixels[offset] = 0xFF;
 
     IWICImagingFactory* factory = nullptr;
     IWICStream* stream = nullptr;

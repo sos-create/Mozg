@@ -37,7 +37,7 @@ jobs:
 
       - name: Configure Whisper speech engine
         shell: pwsh
-        run: cmake -S external/whisper.cpp -B external/whisper.cpp/build -A x64 -DWHISPER_BUILD_IS_DEV=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF -DWHISPER_CURL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF
+        run: cmake -S external/whisper.cpp -B external/whisper.cpp/build -A x64 -DWHISPER_BUILD_IS_DEV=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF -DWHISPER_CURL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_VULKAN=OFF
 
       - name: Build whisper-cli
         shell: pwsh
@@ -61,6 +61,22 @@ jobs:
             Copy-Item -Destination $target -Force
           Write-Host "Speech runtime files:"
           Get-ChildItem $target | Select-Object Name, Length
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $version = "1.4.370.0"
+          $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$version.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $process = Start-Process -FilePath $installer -ArgumentList @("install", "--accept-licenses", "--default-answer", "--confirm-command") -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0) { throw "Vulkan SDK installer failed with exit code $($process.ExitCode)" }
+          $sdk = "C:\VulkanSDK\$version"
+          if (-not (Test-Path (Join-Path $sdk "Include/vulkan/vulkan.h"))) { throw "Vulkan headers not found at $sdk" }
+          if (-not (Test-Path (Join-Path $sdk "Lib/vulkan-1.lib"))) { throw "Vulkan loader import library not found at $sdk" }
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=$sdk"
+          Add-Content $env:GITHUB_PATH (Join-Path $sdk "Bin")
+          Write-Host "Vulkan SDK installed: $sdk"
 
       - name: Configure native inference engine
         shell: pwsh
