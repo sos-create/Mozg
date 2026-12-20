@@ -102,7 +102,7 @@ if (Test-Path $pdb) { Remove-Item $pdb -Force }
 
 Compress-Archive -Path (Join-Path $output "*") -DestinationPath $zip -Force
 $installedBytes = [long](Get-ChildItem $output -File -Recurse | Measure-Object -Property Length -Sum).Sum
-$maximumInstalledBytes = 5_000_000_000
+$maximumInstalledBytes = 5000000000
 if ($installedBytes -gt $maximumInstalledBytes) {
     throw "Установленный комплект превышает лимит 5 GB: $installedBytes bytes."
 }
@@ -111,7 +111,7 @@ $modelsInstalledBytes = [long](Get-ChildItem $modelOutput -File -Recurse | Measu
 Compress-Archive -Path (Join-Path $output "*") -DestinationPath $zip -Force
 $zipBytes = (Get-Item $zip).Length
 # GitHub Release permits a single asset below 2 GiB. Keep a little safety margin.
-$maximumReleaseAssetBytes = 2_000_000_000
+$maximumReleaseAssetBytes = 2000000000
 if ($zipBytes -gt $maximumReleaseAssetBytes) {
     throw "Offline installer ZIP is too large for one GitHub Release asset: $zipBytes bytes."
 }

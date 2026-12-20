@@ -508,9 +508,9 @@ jobs:
             }
             $entries = $archive.Entries
             $installedBytes = [long](($entries | Measure-Object -Property Length -Sum).Sum)
-            if ($installedBytes -gt 5_000_000_000) { throw "Installed package exceeds the 5 GB limit: $installedBytes bytes" }
+            if ($installedBytes -gt 5000000000) { throw "Installed package exceeds the 5 GB limit: $installedBytes bytes" }
             $zipBytes = (Get-Item $zipPath).Length
-            if ($zipBytes -gt 2_000_000_000) { throw "ZIP exceeds the single-file GitHub Release limit: $zipBytes bytes" }
+            if ($zipBytes -gt 2000000000) { throw "ZIP exceeds the single-file GitHub Release limit: $zipBytes bytes" }
             Write-Host "Complete offline ZIP passed. Installed payload: $installedBytes bytes; ZIP: $zipBytes bytes; entries: $($names.Count)"
           }
           finally { $archive.Dispose() }
