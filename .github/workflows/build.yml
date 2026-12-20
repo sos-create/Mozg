@@ -2,7 +2,7 @@ name: Build Mozg
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/continuous-screen-vision-25fps-v6 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -547,12 +547,12 @@ jobs:
           finally { $archive.Dispose() }
 
       - name: Publish offline installer as a GitHub Release
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/continuous-screen-vision-25fps-v6')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag }}
+          tag_name: ${{ inputs.release_tag || 'mozg-offline-v0.1.0' }}
           target_commitish: ${{ github.sha }}
-          name: "Mozg offline installer ${{ inputs.release_tag }}"
+          name: "Mozg offline installer ${{ inputs.release_tag || 'mozg-offline-v0.1.0' }}"
           body: |
             Complete offline Windows x64 installer.
             Includes the local Qwen3-VL model, vision projector, Whisper speech model,
