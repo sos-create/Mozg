@@ -73,12 +73,17 @@ public sealed class BrainActionExecutor
                         return ActionExecutionResult.Failure($"Остановлена потенциально опасная комбинация клавиш: {action.Combo}.");
                     if (_uiAutomation.IsFocusedPasswordField(out var keyPasswordField))
                         return ActionExecutionResult.Failure($"Нажатие клавиш заблокировано: в фокусе поле пароля «{keyPasswordField}». Ввод паролей выполняй вручную.");
-                    if (IncludesEnterKey(action.Combo) &&
-                        _uiAutomation.IsFocusedElementSensitive(out var focusedContext) &&
-                        !RequestSensitiveActionApproval(
-                            $"Mozg собирается нажать Enter в области «{focusedContext}». Это может отправить сообщение, подтвердить публикацию, покупку или платёж. Разрешить только это нажатие?"))
-                        return ActionExecutionResult.Failure(
-                            "Нажатие Enter отменено: пользователь не дал явное согласие.");
+                    if (IncludesEnterKey(action.Combo))
+                    {
+                        var sensitiveFocus = _uiAutomation.IsFocusedElementSensitive(out var focusedContext);
+                        var reason = sensitiveFocus
+                            ? $"Фокус находится в области «{focusedContext}»."
+                            : "Enter может отправить форму, сообщение или подтвердить действие.";
+                        if (!RequestSensitiveActionApproval(
+                            $"Mozg собирается нажать Enter. {reason} Разрешить только это нажатие?"))
+                            return ActionExecutionResult.Failure(
+                                "Нажатие Enter отменено: пользователь не дал явное согласие.");
+                    }
                     _input.PressKeyCombo(action.Combo);
                     return ActionExecutionResult.Success($"Нажата комбинация {action.Combo}.");
 
