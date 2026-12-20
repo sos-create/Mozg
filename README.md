@@ -86,7 +86,7 @@ GitHub Actions на Windows x64 скачивает официальный llama.
     dotnet build src/Mozg.App/Mozg.App.csproj -c Release
     ./scripts/publish.ps1 -Runtime win-x64
 
-Модельные веса включаются в ZIP. Публикация полного ZIP выполняется вручную через GitHub Actions → Build Mozg → Run workflow → включить `publish_release`; это создаёт предварительный GitHub Release с единым архивом (меньше 2 ГиБ).
+Скрипт публикации автоматически скачает недостающие модели, проверит их SHA-256 и добавит в ZIP. Модельные веса включаются в ZIP. Публикация полного ZIP выполняется вручную через GitHub Actions → Build Mozg → Run workflow → включить `publish_release`; это создаёт предварительный GitHub Release с единым архивом (меньше 2 ГиБ).
 
 ## Лицензии
 

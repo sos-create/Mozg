@@ -39,6 +39,18 @@ Get-ChildItem $cameraRuntime -File | Where-Object { $_.Name -ne "MozgCameraSmoke
 # Include every model required for an offline first launch. The CI staging step
 # downloads pinned revisions and verifies their SHA-256 before they reach this script.
 $modelSource = Join-Path $root "artifacts/native/Models"
+$modelAssets = @(
+    "Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+    "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
+    "ggml-base.bin"
+)
+$missingModels = @($modelAssets | Where-Object { -not (Test-Path (Join-Path $modelSource $_)) })
+if ($missingModels.Count -gt 0) {
+    $stageScript = Join-Path $PSScriptRoot "stage-models.ps1"
+    if (-not (Test-Path $stageScript)) { throw "Model staging script is missing: $stageScript" }
+    & $stageScript
+}
+
 $modelOutput = Join-Path $output "Data/Models"
 New-Item -ItemType Directory -Path $modelOutput -Force | Out-Null
 $modelAssets = @(

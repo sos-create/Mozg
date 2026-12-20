@@ -439,7 +439,7 @@ jobs:
           $publish = Join-Path $PWD "artifacts/publish"
           $installScript = Join-Path $publish "Install-Mozg.ps1"
           $uninstallScript = Join-Path $publish "Uninstall-Mozg.ps1"
-          foreach ($script in @($installScript, $uninstallScript, (Join-Path $PWD "scripts/publish.ps1"))) {
+          foreach ($script in @($installScript, $uninstallScript, (Join-Path $PWD "scripts/publish.ps1"), (Join-Path $PWD "scripts/stage-models.ps1"))) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors) | Out-Null
