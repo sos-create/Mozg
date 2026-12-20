@@ -410,9 +410,9 @@ jobs:
           $startup = Join-Path $programs "Startup"
           New-Item -ItemType Directory -Force -Path $programs, $startup | Out-Null
           try {
-            & $installScript -Source $publish
-            $installedExe = Join-Path $env:LOCALAPPDATA "Programs/Mozg/Mozg.exe"
-            $dataRoot = Join-Path $env:LOCALAPPDATA "Mozg"
+            & $installScript -Source $publish -DestinationRoot (Join-Path $testRoot "External/Mozg")
+            $installedExe = Join-Path $testRoot "External/Mozg/Mozg.exe"
+            $dataRoot = Join-Path $testRoot "External/Mozg/Data"
             $modelDir = Join-Path $dataRoot "Models"
             if (-not (Test-Path $installedExe)) { throw "Installer did not copy Mozg.exe." }
             if (-not (Test-Path (Join-Path $programs "Mozg.lnk"))) { throw "Installer did not create the Start Menu shortcut." }
@@ -421,10 +421,10 @@ jobs:
 
             New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
             Set-Content -Path (Join-Path $modelDir "sentinel.gguf") -Value "test-model-data"
-            & (Join-Path $env:LOCALAPPDATA "Programs/Mozg/Uninstall-Mozg.ps1")
+            & (Join-Path $testRoot "External/Mozg/Uninstall-Mozg.ps1")
 
             foreach ($path in @(
-              (Join-Path $env:LOCALAPPDATA "Programs/Mozg"),
+              (Join-Path $testRoot "External/Mozg"),
               $dataRoot,
               (Join-Path $programs "Mozg.lnk"),
               (Join-Path $programs "Mozg Remove.lnk"),
@@ -432,7 +432,7 @@ jobs:
             )) {
               if (Test-Path $path) { throw "Uninstaller left a file or directory behind: $path" }
             }
-            Write-Host "Installer/uninstaller smoke test passed, including removal of a downloaded-model sentinel."
+            Write-Host "External-drive installer/uninstaller smoke test passed, including removal of the external Data folder and model sentinel."
           }
           finally {
             $env:LOCALAPPDATA = $oldLocal
