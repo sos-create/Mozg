@@ -1,4 +1,4 @@
-param([string]$Source = $PSScriptRoot, [switch]$AutoStart)
+param([string]$Source = $PSScriptRoot, [switch]$NoAutoStart)
 $ErrorActionPreference = "Stop"
 $installRoot = Join-Path $env:LOCALAPPDATA "Programs/Mozg"
 $exe = Join-Path $installRoot "Mozg.exe"
@@ -30,7 +30,7 @@ if (Test-Path $uninstallScript) {
     $removeLink.Save()
 }
 
-if ($AutoStart) {
+if (-not $NoAutoStart) {
     $startup = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs/Startup"
     $auto = $ws.CreateShortcut((Join-Path $startup "Mozg.lnk"))
     $auto.TargetPath = $exe

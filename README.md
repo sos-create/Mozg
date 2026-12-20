@@ -41,10 +41,10 @@ dotnet build src/Mozg.App/Mozg.App.csproj -c Release
 ./Install-Mozg.ps1
 ```
 
-Добавить запуск вместе с Windows:
+По умолчанию установщик добавляет Mozg в автозагрузку Windows. Отключить автозапуск при установке:
 
 ```powershell
-./Install-Mozg.ps1 -AutoStart
+./Install-Mozg.ps1 -NoAutoStart
 ```
 
 Для полного удаления выбери «Удалить Mozg» в меню «Пуск» или запусти `Uninstall-Mozg.ps1`. Скрипт удаляет приложение, память, снимки экрана, кэш и скачанные модели из каталога Mozg.

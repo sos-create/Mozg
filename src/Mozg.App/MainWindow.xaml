@@ -50,6 +50,8 @@
                              FontSize="14" Padding="10" Background="#FF0F151D" Foreground="#FFE8EDF5" BorderBrush="#FF3A485B" KeyDown="CommandBox_KeyDown"/>
                     <StackPanel Grid.Row="2" Margin="0,12,0,12">
                         <Button Content="Выполнить команду" Click="Execute_Click" Padding="12,11" Background="#FF356FD1" Foreground="White" BorderThickness="0" FontWeight="SemiBold"/>
+                        <Button x:Name="ResumeTaskButton" Visibility="Collapsed" Content="Продолжить задачу" Click="ResumeTask_Click"
+                                Padding="10,9" Margin="0,8,0,0" Background="#FF315C56" Foreground="White" BorderThickness="0"/>
                         <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Button Grid.Column="0" Content="Говорить (8 секунд)" Click="Microphone_Click" Padding="10,9" Background="#FF315C56" Foreground="White" BorderThickness="0"/>

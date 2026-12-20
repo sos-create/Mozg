@@ -14,6 +14,8 @@ public partial class MainWindow : Window
     private readonly UiAutomationService _uiAutomation = new();
     private readonly AgentMemoryStore _memory = new();
     private readonly SkillStore _skills = new();
+    private readonly KnowledgeStore _knowledge = new();
+    private readonly PendingTaskStore _pendingTasks = new();
     private readonly AppSettingsStore _settingsStore = new();
     private MozgAppSettings _settings = new();
     private readonly CameraCaptureService _camera = new();
@@ -39,7 +41,8 @@ public partial class MainWindow : Window
         var brainClient = new LocalBrainClient(_runtime);
         var webResearch = new WebResearchService();
         var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation, _screenCapture, webResearch);
-        _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor, _memory, _skills, _camera);
+        _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor,
+            _memory, _skills, _camera, _knowledge, _pendingTasks);
 
         Loaded += async (_, _) =>
         {
@@ -48,6 +51,7 @@ public partial class MainWindow : Window
             ListenContinuouslyCheckBox.IsChecked = false;
             _brainAgent.CameraEnabled = _settings.CameraEnabled;
             await RefreshScreenAsync();
+            await UpdatePendingTaskButtonAsync();
             await InitializeBrainIfPresentAsync();
             _brainAgent.CameraEnabled = _settings.CameraEnabled;
             if (_settings.ContinuousListeningEnabled && _brainReady)
@@ -347,6 +351,40 @@ public partial class MainWindow : Window
             : "Камера отключена";
     }
 
+    private async Task UpdatePendingTaskButtonAsync()
+    {
+        var pending = await _pendingTasks.LoadAsync();
+        if (pending is null)
+        {
+            ResumeTaskButton.Visibility = Visibility.Collapsed;
+            ResumeTaskButton.Content = "Нет незавершённых задач";
+            return;
+        }
+
+        ResumeTaskButton.Visibility = Visibility.Visible;
+        var goal = pending.Goal.Length > 58 ? pending.Goal[..58] + "…" : pending.Goal;
+        ResumeTaskButton.Content = $"Продолжить задачу: {goal}";
+    }
+
+    private async void ResumeTask_Click(object sender, RoutedEventArgs e)
+    {
+        var pending = await _pendingTasks.LoadAsync();
+        if (pending is null)
+        {
+            await UpdatePendingTaskButtonAsync();
+            return;
+        }
+        if (!_brainReady)
+        {
+            ResultText.Text = "Чтобы продолжить задачу, сначала установи и запусти локальный мозг.";
+            return;
+        }
+
+        CommandBox.Text = pending.Goal;
+        await ExecuteCommandAsync();
+        await UpdatePendingTaskButtonAsync();
+    }
+
     private async void Execute_Click(object sender, RoutedEventArgs e) => await ExecuteCommandAsync();
 
     private async void CommandBox_KeyDown(object sender, KeyEventArgs e)
@@ -392,11 +430,13 @@ public partial class MainWindow : Window
             StatusText.Text = "Готово";
             if ((_brainReady && _brainAgent.LastActionChangedScreen) || (!_brainReady && _agent.LastActionChangedScreen))
                 await RefreshScreenAsync();
+            await UpdatePendingTaskButtonAsync();
         }
         catch (OperationCanceledException)
         {
-            ResultText.Text = "Команда остановлена.";
+            ResultText.Text = "Команда остановлена. Если цель не завершена, её можно продолжить после перезапуска.";
             StatusText.Text = "Остановлено";
+            await UpdatePendingTaskButtonAsync();
         }
         catch (Exception ex)
         {
