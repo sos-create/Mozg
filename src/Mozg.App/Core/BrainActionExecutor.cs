@@ -46,11 +46,14 @@ public sealed class BrainActionExecutor
 
                     var absoluteX = bounds.Left + action.X;
                     var absoluteY = bounds.Top + action.Y;
-                    if (IsSensitiveTarget(absoluteX, absoluteY, out var sensitiveContext) &&
-                        !RequestSensitiveActionApproval(
-                            $"Mozg собирается нажать элемент «{sensitiveContext}». Это может отправить сообщение/публикацию, удалить данные или подтвердить покупку/платёж. Разрешить именно этот один щелчок?"))
+                    var isSensitive = IsSensitiveTarget(absoluteX, absoluteY, out var sensitiveContext);
+                    var clickReason = isSensitive
+                        ? $"Распознан потенциально опасный элемент: «{sensitiveContext}»."
+                        : "Назначение элемента под курсором не удалось надёжно определить.";
+                    if (!RequestSensitiveActionApproval(
+                        $"Mozg собирается выполнить щелчок мышью в точке {action.X},{action.Y}. {clickReason} Щелчок может отправить сообщение, подтвердить публикацию, покупку или удаление. Разрешить только этот один щелчок?"))
                         return ActionExecutionResult.Failure(
-                            "Действие отменено: пользователь не дал явное согласие. Ничего не было отправлено и оплачено.");
+                            "Щелчок отменён: пользователь не дал явное согласие.");
 
                     var doubleClick = action.Type.Equals("double_click", StringComparison.OrdinalIgnoreCase);
                     _input.Click(absoluteX, absoluteY, count: doubleClick ? 2 : 1);
@@ -110,6 +113,10 @@ public sealed class BrainActionExecutor
                 }
 
                 case "element":
+                    if (!RequestSensitiveActionApproval(
+                        $"Mozg собирается активировать элемент интерфейса «{action.Name}». Это может отправить сообщение, подтвердить покупку/платёж или выполнить другое действие. Разрешить только эту активацию?"))
+                        return ActionExecutionResult.Failure(
+                            "Активация элемента отменена: пользователь не дал явное согласие.");
                     return _uiAutomation.TryInvokeByName(action.Name, _input, out var elementMessage)
                         ? ActionExecutionResult.Success(elementMessage)
                         : ActionExecutionResult.Failure($"Элемент не был активирован: {elementMessage}");
