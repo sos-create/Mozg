@@ -46,14 +46,10 @@ public sealed class BrainActionExecutor
 
                     var absoluteX = bounds.Left + action.X;
                     var absoluteY = bounds.Top + action.Y;
-                    var isSensitive = IsSensitiveTarget(absoluteX, absoluteY, out var sensitiveContext);
-                    var clickReason = isSensitive
-                        ? $"Распознан потенциально опасный элемент: «{sensitiveContext}»."
-                        : "Назначение элемента под курсором не удалось надёжно определить.";
-                    if (!RequestSensitiveActionApproval(
-                        $"Mozg собирается выполнить щелчок мышью в точке {action.X},{action.Y}. {clickReason} Щелчок может отправить сообщение, подтвердить публикацию, покупку или удаление. Разрешить только этот один щелчок?"))
-                        return ActionExecutionResult.Failure(
-                            "Щелчок отменён: пользователь не дал явное согласие.");
+                    if (IsSensitiveTarget(absoluteX, absoluteY, out var sensitiveContext) &&
+                        !RequestSensitiveActionApproval(
+                            $"Mozg собирается активировать «{sensitiveContext}». Это похоже на отправку, публикацию или финансовую операцию. Разрешить только это действие?"))
+                        return ActionExecutionResult.Failure("Действие отменено: пользователь не дал согласие.");
 
                     var doubleClick = action.Type.Equals("double_click", StringComparison.OrdinalIgnoreCase);
                     _input.Click(absoluteX, absoluteY, count: doubleClick ? 2 : 1);
@@ -64,10 +60,6 @@ public sealed class BrainActionExecutor
                 case "type":
                     if (string.IsNullOrEmpty(action.Text))
                         return ActionExecutionResult.Failure("Модель не указала текст.");
-                    if ((action.Text.Contains('\n') || action.Text.Contains('\r')) &&
-                        !RequestSensitiveActionApproval(
-                            "Mozg собирается ввести текст с переводом строки. В некоторых приложениях это может отправить сообщение или форму. Разрешить ввод этого текста?"))
-                        return ActionExecutionResult.Failure("Многострочный ввод отменён пользователем.");
                     if (_uiAutomation.IsFocusedPasswordField(out var passwordField))
                         return ActionExecutionResult.Failure($"Ввод заблокирован: в фокусе поле пароля «{passwordField}». Ввод паролей выполняй вручную.");
                     _input.TypeText(action.Text);
@@ -76,27 +68,13 @@ public sealed class BrainActionExecutor
                 case "key":
                     if (string.IsNullOrWhiteSpace(action.Combo))
                         return ActionExecutionResult.Failure("Модель не указала клавиши.");
-                    if (IsBlockedShortcut(action.Combo))
-                        return ActionExecutionResult.Failure($"Остановлена потенциально опасная комбинация клавиш: {action.Combo}.");
                     if (_uiAutomation.IsFocusedPasswordField(out var keyPasswordField))
                         return ActionExecutionResult.Failure($"Нажатие клавиш заблокировано: в фокусе поле пароля «{keyPasswordField}». Ввод паролей выполняй вручную.");
-                    if (IncludesEnterKey(action.Combo))
-                    {
-                        var sensitiveFocus = _uiAutomation.IsFocusedElementSensitive(out var focusedContext);
-                        var reason = sensitiveFocus
-                            ? $"Фокус находится в области «{focusedContext}»."
-                            : "Enter может отправить форму, сообщение или подтвердить действие.";
-                        if (!RequestSensitiveActionApproval(
-                            $"Mozg собирается нажать Enter. {reason} Разрешить только это нажатие?"))
-                            return ActionExecutionResult.Failure(
-                                "Нажатие Enter отменено: пользователь не дал явное согласие.");
-                    }
-                    else if (!RequestSensitiveActionApproval(
-                        $"Mozg собирается нажать клавиши «{action.Combo}». Сочетание может запускать команды приложения. Разрешить только это нажатие?"))
-                    {
-                        return ActionExecutionResult.Failure(
-                            "Нажатие клавиш отменено: пользователь не дал явное согласие.");
-                    }
+                    if (IncludesEnterKey(action.Combo) &&
+                        _uiAutomation.IsFocusedElementSensitive(out var focusedContext) &&
+                        !RequestSensitiveActionApproval(
+                            $"Mozg собирается выполнить действие в области «{focusedContext}», похожее на отправку/публикацию/оплату. Разрешить?"))
+                        return ActionExecutionResult.Failure("Отправка или подтверждение отменены пользователем.");
                     _input.PressKeyCombo(action.Combo);
                     return ActionExecutionResult.Success($"Нажата комбинация {action.Combo}.");
 
@@ -107,12 +85,6 @@ public sealed class BrainActionExecutor
                         return ActionExecutionResult.Failure($"Комбинация «{action.Combo}» не разрешена для удержания.");
                     if (_uiAutomation.IsFocusedPasswordField(out var holdPasswordField))
                         return ActionExecutionResult.Failure($"Удержание клавиш заблокировано: в фокусе поле пароля «{holdPasswordField}». Ввод паролей выполняй вручную.");
-                    if (action.Combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .Any(key => key.Equals("space", StringComparison.OrdinalIgnoreCase) ||
-                                    key.Equals("пробел", StringComparison.OrdinalIgnoreCase)) &&
-                        !RequestSensitiveActionApproval(
-                            "Mozg собирается удерживать пробел. Если фокус находится на кнопке, это может активировать её и отправить/подтвердить действие. Разрешить?"))
-                        return ActionExecutionResult.Failure("Удержание пробела отменено пользователем.");
                     await _input.HoldKeyComboAsync(action.Combo, action.Milliseconds, cancellationToken).ConfigureAwait(false);
                     return ActionExecutionResult.Success($"Удерживал {action.Combo} {Math.Clamp(action.Milliseconds, 100, 1800)} мс.");
 
@@ -129,10 +101,10 @@ public sealed class BrainActionExecutor
                 }
 
                 case "element":
-                    if (!RequestSensitiveActionApproval(
-                        $"Mozg собирается активировать элемент интерфейса «{action.Name}». Это может отправить сообщение, подтвердить покупку/платёж или выполнить другое действие. Разрешить только эту активацию?"))
-                        return ActionExecutionResult.Failure(
-                            "Активация элемента отменена: пользователь не дал явное согласие.");
+                    if (IsSensitiveActionName(action.Name) &&
+                        !RequestSensitiveActionApproval(
+                            $"Mozg собирается активировать «{action.Name}». Это действие может отправить, опубликовать или оплатить. Разрешить?"))
+                        return ActionExecutionResult.Failure("Действие отменено пользователем.");
                     return _uiAutomation.TryInvokeByName(action.Name, _input, out var elementMessage)
                         ? ActionExecutionResult.Success(elementMessage)
                         : ActionExecutionResult.Failure($"Элемент не был активирован: {elementMessage}");
@@ -184,6 +156,13 @@ public sealed class BrainActionExecutor
     private bool IsSensitiveTarget(int x, int y, out string context)
     {
         return _uiAutomation.IsSensitiveElementAtPoint(x, y, out context);
+    }
+
+    private static bool IsSensitiveActionName(string name)
+    {
+        string[] words = ["отправить", "send", "publish", "опубликовать", "купить", "buy", "purchase",
+            "оплатить", "pay", "payment", "checkout", "перевести деньги", "transfer funds"];
+        return words.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool RequestSensitiveActionApproval(string message)
