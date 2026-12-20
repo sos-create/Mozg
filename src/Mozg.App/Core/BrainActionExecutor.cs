@@ -87,6 +87,12 @@ public sealed class BrainActionExecutor
                             return ActionExecutionResult.Failure(
                                 "Нажатие Enter отменено: пользователь не дал явное согласие.");
                     }
+                    else if (!RequestSensitiveActionApproval(
+                        $"Mozg собирается нажать клавиши «{action.Combo}». Сочетание может запускать команды приложения. Разрешить только это нажатие?"))
+                    {
+                        return ActionExecutionResult.Failure(
+                            "Нажатие клавиш отменено: пользователь не дал явное согласие.");
+                    }
                     _input.PressKeyCombo(action.Combo);
                     return ActionExecutionResult.Success($"Нажата комбинация {action.Combo}.");
 
