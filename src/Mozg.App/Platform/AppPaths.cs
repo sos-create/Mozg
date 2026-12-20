@@ -1,3 +1,4 @@
+using System.IO;
 namespace Mozg.Platform;
 
 public static class AppPaths
