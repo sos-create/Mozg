@@ -151,7 +151,7 @@ jobs:
             @{
               Name = "Qwen3-VL-2B-Instruct-Q8_0.gguf"
               Url = "https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/ea6a11058182570be6436b9a2e4ee7f7b49f908d/Qwen3-VL-2B-Instruct-Q8_0.gguf?download=true"
-              Sha256 = "b7802e29f71e9a5b5e3f83f613df898a2204342dcea71a231ea501d481813c39"
+              Sha256 = "b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39"
             },
             @{
               Name = "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"

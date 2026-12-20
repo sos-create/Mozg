@@ -15,18 +15,20 @@ Mozg bundles the following third-party components. Their source is compiled into
 - License text: [whisper.cpp-LICENSE.txt](whisper.cpp-LICENSE.txt)
 
 ## Qwen3-VL-2B-Instruct
-- Model: Qwen3-VL-2B-Instruct GGUF, Q4_K_M language model and Q8_0 visual projector
-- Project: https://github.com/QwenLM/Qwen3-VL
+- Model: Qwen3-VL-2B-Instruct GGUF, Q8_0 language model and Q8_0 visual projector.
+- Model repository: https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF
+- Base model: https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct
+- Pinned model revision: `ea6a11058182570be6436b9a2e4ee7f7b49f908d`
 - License: Apache License 2.0
 - License text: [Qwen3-VL-LICENSE.txt](Qwen3-VL-LICENSE.txt)
-- The exact model revision and expected SHA-256 values are pinned in src/Mozg.App/Core/ModelCatalog.cs.
+- The exact model revision and expected SHA-256 values are pinned in `src/Mozg.App/Core/ModelCatalog.cs`.
 
 ## Whisper base speech model
 - Model repository: https://huggingface.co/ggerganov/whisper.cpp
 - Original model project: https://github.com/openai/whisper
 - License: MIT
 - License text: [whisper-model-LICENSE.txt](whisper-model-LICENSE.txt)
-- The exact model revision and expected SHA-256 value are pinned in src/Mozg.App/Core/ModelCatalog.cs.
+- The exact model revision and expected SHA-256 value are pinned in `src/Mozg.App/Core/ModelCatalog.cs`.
 
 ## Vulkan SDK
 - Vulkan SDK is a build-time dependency used to compile the optional llama.cpp Vulkan backend.

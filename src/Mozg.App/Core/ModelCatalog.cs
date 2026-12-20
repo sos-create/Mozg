@@ -14,7 +14,7 @@ public static class ModelCatalog
         new Uri("https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/" + GgmlOrgRevision + "/Qwen3-VL-2B-Instruct-Q8_0.gguf?download=true"),
         1_830_000_000,
         "Языковая модель Q8_0 (ggml-org)",
-        "b7802e29f71e9a5b5e3f83f613df898a2204342dcea71a231ea501d481813c39");
+        "b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39");
 
     public static readonly ModelAsset VisionProjector = new(
         "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf",
