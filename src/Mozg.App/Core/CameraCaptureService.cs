@@ -59,10 +59,27 @@ public sealed class CameraCaptureService
             var path = Path.Combine(directory, $"camera-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
             error.Clear();
             var result = _capture!(0, path, error, error.Capacity);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (result != 0) throw new InvalidOperationException(error.ToString());
+            if (result != 0)
+            {
+                TryDelete(path);
+                throw new InvalidOperationException(error.ToString());
+            }
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException)
+            {
+                TryDelete(path);
+                throw;
+            }
+
             if (!File.Exists(path) || new FileInfo(path).Length < 1024)
+            {
+                TryDelete(path);
                 throw new IOException("Камера не создала корректный кадр.");
+            }
 
             foreach (var oldFrame in Directory.EnumerateFiles(directory, "camera-*.png")
                          .Where(file => !string.Equals(file, path, StringComparison.OrdinalIgnoreCase)))
@@ -74,6 +91,13 @@ public sealed class CameraCaptureService
 
             return path;
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private void EnsureLoaded()

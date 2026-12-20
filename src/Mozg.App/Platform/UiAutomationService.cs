@@ -93,6 +93,62 @@ public sealed class UiAutomationService
         return null;
     }
 
+    public bool IsSensitiveElementAtPoint(int x, int y, out string context)
+    {
+        context = "";
+        try
+        {
+            var element = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+            var sensitive = FindSensitiveContext(element);
+            if (string.IsNullOrWhiteSpace(sensitive))
+                return false;
+
+            context = sensitive;
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    public bool IsFocusedElementSensitive(out string context)
+    {
+        context = "";
+        try
+        {
+            var element = AutomationElement.FocusedElement;
+            if (element is null)
+                return false;
+
+            var sensitive = FindSensitiveContext(element);
+            if (string.IsNullOrWhiteSpace(sensitive))
+                return false;
+
+            context = sensitive;
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    public bool IsFocusedPasswordField(out string name)
+    {
+        name = "";
+        try
+        {
+            var element = AutomationElement.FocusedElement;
+            if (element is null || !element.Current.IsPassword)
+                return false;
+
+            name = element.Current.Name ?? "поле пароля";
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
     public bool TryInvokeByName(string name, DesktopInputService input, out string message)
     {
         message = "";

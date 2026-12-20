@@ -122,6 +122,9 @@ public sealed class ModelDownloadService
         }
 
         await file.FlushAsync(cancellationToken).ConfigureAwait(false);
+        // Close the exclusive write handle before hashing or moving the completed file.
+        // FileShare.None otherwise prevents the verification stream from opening on Windows.
+        await file.DisposeAsync().ConfigureAwait(false);
         var actualSize = new FileInfo(partial).Length;
         if (actualSize < asset.ExpectedSizeBytes * 0.98)
             throw new IOException($"Файл {asset.FileName} скачан не полностью: {actualSize:N0} байт из ожидаемых примерно {asset.ExpectedSizeBytes:N0}.");

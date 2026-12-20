@@ -10,7 +10,8 @@ public sealed record PendingAgentTask(
     DateTimeOffset UpdatedAt,
     int LastCompletedStep,
     string LastActionResult,
-    IReadOnlyList<string> ActionHistory);
+    IReadOnlyList<string> ActionHistory,
+    bool HadFailedAction = false);
 
 public sealed class PendingTaskStore
 {

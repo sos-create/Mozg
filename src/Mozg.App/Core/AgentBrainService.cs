@@ -58,6 +58,7 @@ public sealed class AgentBrainService
         var successfulActionHistory = isResuming
             ? pending!.ActionHistory.ToList()
             : new List<string>();
+        var hadFailedAction = isResuming && pending!.HadFailedAction;
         var firstStep = isResuming ? pending!.LastCompletedStep + 1 : 1;
         string? cameraImagePath = null;
 
@@ -125,10 +126,14 @@ public sealed class AgentBrainService
                 var final = string.IsNullOrWhiteSpace(decision.Say)
                     ? "Модель сообщила, что задача завершена."
                     : decision.Say.Trim();
-                if (successfulActionHistory.Count > 0)
+                if (successfulActionHistory.Count > 0 && !hadFailedAction)
                 {
-                    await _skills.SaveSuccessfulAsync(userGoal, successfulActionHistory, cancellationToken).ConfigureAwait(false);
-                    await _memory.AppendAsync("skill-learned", $"Сохранён успешный навык для задачи: {userGoal}", cancellationToken).ConfigureAwait(false);
+                    await _skills.SaveSuccessfulAsync(userGoal, successfulActionHistory.TakeLast(12).ToArray(), cancellationToken).ConfigureAwait(false);
+                    await _memory.AppendAsync("skill-learned", $"Сохранён проверенный навык для задачи: {userGoal}", cancellationToken).ConfigureAwait(false);
+                }
+                else if (hadFailedAction)
+                {
+                    await _memory.AppendAsync("skill-not-learned", $"Навык не добавлен: в задаче были неудачные или заблокированные действия. Цель: {userGoal}", cancellationToken).ConfigureAwait(false);
                 }
                 await _pendingTasks.ClearAsync(cancellationToken).ConfigureAwait(false);
                 await _memory.AppendAsync("assistant", final, cancellationToken).ConfigureAwait(false);
@@ -153,13 +158,27 @@ public sealed class AgentBrainService
             // the next run sees that the action result is unknown and must inspect the screen first.
             var intentResult = $"Перед завершением работы было выбрано действие «{description}», но его результат неизвестен. Сначала осмотри экран и проверь состояние; не повторяй действие вслепую.";
             await _pendingTasks.SaveAsync(new PendingAgentTask(
-                userGoal, startedAt, DateTimeOffset.Now, step - 1, intentResult, successfulActionHistory.ToArray()), cancellationToken).ConfigureAwait(false);
+                userGoal, startedAt, DateTimeOffset.Now, step - 1, intentResult, successfulActionHistory.ToArray(), hadFailedAction), cancellationToken).ConfigureAwait(false);
 
-            previousResult = await _actions.ExecuteAsync(action, cancellationToken).ConfigureAwait(false);
-            await _memory.AppendAsync("action", $"{description} -> {previousResult}", cancellationToken).ConfigureAwait(false);
-            successfulActionHistory.Add($"{description}; результат: {previousResult}");
+            var execution = await _actions.ExecuteAsync(action, cancellationToken).ConfigureAwait(false);
+            previousResult = execution.Message;
+            await _memory.AppendAsync(execution.Succeeded ? "action-succeeded" : "action-failed",
+                $"{description} -> {previousResult}", cancellationToken).ConfigureAwait(false);
+
+            if (execution.Succeeded)
+            {
+                successfulActionHistory.Add($"{description}; результат: {previousResult}");
+                if (successfulActionHistory.Count > 100)
+                    successfulActionHistory.RemoveAt(0);
+            }
+            else
+            {
+                hadFailedAction = true;
+            }
+
             await _pendingTasks.SaveAsync(new PendingAgentTask(
-                userGoal, startedAt, DateTimeOffset.Now, step, previousResult, successfulActionHistory.ToArray()), cancellationToken).ConfigureAwait(false);
+                userGoal, startedAt, DateTimeOffset.Now, step, previousResult,
+                successfulActionHistory.ToArray(), hadFailedAction), cancellationToken).ConfigureAwait(false);
 
             if (action.Type.Equals("search_web", StringComparison.OrdinalIgnoreCase) ||
                 action.Type.Equals("read_url", StringComparison.OrdinalIgnoreCase))

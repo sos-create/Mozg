@@ -181,7 +181,7 @@ public sealed class WebResearchService
         return encoding.GetString(memory.ToArray());
     }
 
-    private static bool IsPrivateOrLocalHost(string host)
+    public static bool IsPrivateOrLocalHost(string host)
     {
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
             host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) ||

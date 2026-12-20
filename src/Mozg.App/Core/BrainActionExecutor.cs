@@ -12,8 +12,12 @@ public sealed class BrainActionExecutor
     private readonly ScreenCaptureService _screenCapture;
     private readonly WebResearchService _webResearch;
 
-    public BrainActionExecutor(DesktopInputService input, WindowService windows, UiAutomationService uiAutomation,
-        ScreenCaptureService screenCapture, WebResearchService webResearch)
+    public BrainActionExecutor(
+        DesktopInputService input,
+        WindowService windows,
+        UiAutomationService uiAutomation,
+        ScreenCaptureService screenCapture,
+        WebResearchService webResearch)
     {
         _input = input;
         _windows = windows;
@@ -22,95 +26,141 @@ public sealed class BrainActionExecutor
         _webResearch = webResearch;
     }
 
-    public async Task<string> ExecuteAsync(BrainAction action, CancellationToken cancellationToken = default)
+    public async Task<ActionExecutionResult> ExecuteAsync(
+        BrainAction action,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        switch (action.Type.Trim().ToLowerInvariant())
+
+        try
         {
-            case "click":
-            case "double_click":
-                var bounds = _screenCapture.GetVirtualScreenBounds();
-                if (action.X < 0 || action.Y < 0 || action.X >= bounds.Width || action.Y >= bounds.Height)
-                    return $"Координаты ({action.X},{action.Y}) находятся за пределами снимка экрана.";
-                var absoluteX = bounds.Left + action.X;
-                var absoluteY = bounds.Top + action.Y;
-                if (IsSensitiveTarget(absoluteX, absoluteY))
-                    return "Остановил клик: рядом находится элемент, связанный с удалением, оплатой, покупкой, отправкой или публикацией. Нужна отдельная явная команда пользователя.";
-                var doubleClick = action.Type.Equals("double_click", StringComparison.OrdinalIgnoreCase);
-                _input.Click(absoluteX, absoluteY, count: doubleClick ? 2 : 1);
-                return $"{(doubleClick ? "Двойной щелчок" : "Щелчок")} мышью выполнен в точке снимка {action.X},{action.Y}.";
+            switch (action.Type.Trim().ToLowerInvariant())
+            {
+                case "click":
+                case "double_click":
+                {
+                    var bounds = _screenCapture.GetVirtualScreenBounds();
+                    if (action.X < 0 || action.Y < 0 || action.X >= bounds.Width || action.Y >= bounds.Height)
+                        return ActionExecutionResult.Failure(
+                            $"Координаты ({action.X},{action.Y}) находятся за пределами снимка экрана.");
 
-            case "type":
-                if (string.IsNullOrEmpty(action.Text)) return "Модель не указала текст.";
-                _input.TypeText(action.Text);
-                return $"Введено {action.Text.Length} символов.";
+                    var absoluteX = bounds.Left + action.X;
+                    var absoluteY = bounds.Top + action.Y;
+                    if (IsSensitiveTarget(absoluteX, absoluteY))
+                        return ActionExecutionResult.Failure(
+                            "Остановил клик: рядом находится элемент, связанный с удалением, оплатой, покупкой, отправкой или публикацией. Нужна отдельная явная команда пользователя.");
 
-            case "key":
-                if (string.IsNullOrWhiteSpace(action.Combo)) return "Модель не указала клавиши.";
-                if (IsBlockedShortcut(action.Combo))
-                    return $"Остановлена потенциально опасная комбинация клавиш: {action.Combo}.";
-                _input.PressKeyCombo(action.Combo);
-                return $"Нажата комбинация {action.Combo}.";
+                    var doubleClick = action.Type.Equals("double_click", StringComparison.OrdinalIgnoreCase);
+                    _input.Click(absoluteX, absoluteY, count: doubleClick ? 2 : 1);
+                    return ActionExecutionResult.Success(
+                        $"{(doubleClick ? "Двойной щелчок" : "Щелчок")} мышью выполнен в точке снимка {action.X},{action.Y}.");
+                }
 
-            case "hold_keys":
-                if (string.IsNullOrWhiteSpace(action.Combo)) return "Модель не указала клавиши для удержания.";
-                if (!IsSafeGameKeyCombo(action.Combo)) return $"Комбинация «{action.Combo}» не разрешена для удержания.";
-                await _input.HoldKeyComboAsync(action.Combo, action.Milliseconds, cancellationToken).ConfigureAwait(false);
-                return $"Удерживал {action.Combo} {Math.Clamp(action.Milliseconds, 100, 1800)} мс.";
+                case "type":
+                    if (string.IsNullOrEmpty(action.Text))
+                        return ActionExecutionResult.Failure("Модель не указала текст.");
+                    if (_uiAutomation.IsFocusedPasswordField(out var passwordField))
+                        return ActionExecutionResult.Failure($"Ввод заблокирован: в фокусе поле пароля «{passwordField}». Ввод паролей выполняй вручную.");
+                    _input.TypeText(action.Text);
+                    return ActionExecutionResult.Success($"Введено {action.Text.Length} символов.");
 
-            case "mouse_move":
-                _input.MoveMouseRelative(action.X, action.Y);
-                return $"Камера/указатель перемещены относительно на {Math.Clamp(action.X, -1000, 1000)},{Math.Clamp(action.Y, -1000, 1000)}.";
+                case "key":
+                    if (string.IsNullOrWhiteSpace(action.Combo))
+                        return ActionExecutionResult.Failure("Модель не указала клавиши.");
+                    if (IsBlockedShortcut(action.Combo))
+                        return ActionExecutionResult.Failure($"Остановлена потенциально опасная комбинация клавиш: {action.Combo}.");
+                    if (IncludesEnterKey(action.Combo) && _uiAutomation.IsFocusedElementSensitive(out var focusedContext))
+                        return ActionExecutionResult.Failure($"Нажатие Enter заблокировано: фокус находится внутри потенциально необратимой операции («{focusedContext}»). Проверь и подтверди её вручную.");
+                    _input.PressKeyCombo(action.Combo);
+                    return ActionExecutionResult.Success($"Нажата комбинация {action.Combo}.");
 
-            case "scroll":
-                var direction = action.Direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? 1 : -1;
-                _input.Scroll(direction * Math.Clamp(action.Steps, 1, 10));
-                return direction > 0 ? "Прокрутка вверх выполнена." : "Прокрутка вниз выполнена.";
+                case "hold_keys":
+                    if (string.IsNullOrWhiteSpace(action.Combo))
+                        return ActionExecutionResult.Failure("Модель не указала клавиши для удержания.");
+                    if (!IsSafeGameKeyCombo(action.Combo))
+                        return ActionExecutionResult.Failure($"Комбинация «{action.Combo}» не разрешена для удержания.");
+                    await _input.HoldKeyComboAsync(action.Combo, action.Milliseconds, cancellationToken).ConfigureAwait(false);
+                    return ActionExecutionResult.Success($"Удерживал {action.Combo} {Math.Clamp(action.Milliseconds, 100, 1800)} мс.");
 
-            case "element":
-                if (_uiAutomation.TryInvokeByName(action.Name, _input, out var message))
-                    return message;
-                return $"Элемент не был активирован: {message}";
+                case "mouse_move":
+                    _input.MoveMouseRelative(action.X, action.Y);
+                    return ActionExecutionResult.Success(
+                        $"Указатель перемещён относительно на {Math.Clamp(action.X, -1000, 1000)},{Math.Clamp(action.Y, -1000, 1000)}.");
 
-            case "open_app":
-                return OpenAllowedApplication(action.Target);
+                case "scroll":
+                {
+                    var direction = action.Direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? 1 : -1;
+                    _input.Scroll(direction * Math.Clamp(action.Steps, 1, 10));
+                    return ActionExecutionResult.Success(direction > 0 ? "Прокрутка вверх выполнена." : "Прокрутка вниз выполнена.");
+                }
 
-            case "open_url":
-                return OpenWebAddress(action.Url);
+                case "element":
+                    return _uiAutomation.TryInvokeByName(action.Name, _input, out var elementMessage)
+                        ? ActionExecutionResult.Success(elementMessage)
+                        : ActionExecutionResult.Failure($"Элемент не был активирован: {elementMessage}");
 
-            case "search_web":
-                if (string.IsNullOrWhiteSpace(action.Text)) return "Модель не указала поисковый запрос.";
-                return await _webResearch.SearchAsync(action.Text, cancellationToken).ConfigureAwait(false);
+                case "open_app":
+                    return OpenAllowedApplication(action.Target);
 
-            case "read_url":
-                if (string.IsNullOrWhiteSpace(action.Url)) return "Модель не указала адрес страницы.";
-                return await _webResearch.ReadPageAsync(action.Url, cancellationToken).ConfigureAwait(false);
+                case "open_url":
+                    return OpenWebAddress(action.Url);
 
-            case "wait":
-                var milliseconds = Math.Clamp(action.Milliseconds, 100, 8000);
-                await Task.Delay(milliseconds, cancellationToken).ConfigureAwait(false);
-                return $"Подождал {milliseconds} мс.";
+                case "search_web":
+                    if (string.IsNullOrWhiteSpace(action.Text))
+                        return ActionExecutionResult.Failure("Модель не указала поисковый запрос.");
+                    var searchResult = await _webResearch.SearchAsync(action.Text, cancellationToken).ConfigureAwait(false);
+                    return IsResearchFailure(searchResult)
+                        ? ActionExecutionResult.Failure(searchResult)
+                        : ActionExecutionResult.Success(searchResult);
 
-            default:
-                return $"Действие «{action.Type}» не разрешено в текущей версии.";
+                case "read_url":
+                    if (string.IsNullOrWhiteSpace(action.Url))
+                        return ActionExecutionResult.Failure("Модель не указала адрес страницы.");
+                    var pageResult = await _webResearch.ReadPageAsync(action.Url, cancellationToken).ConfigureAwait(false);
+                    return IsResearchFailure(pageResult)
+                        ? ActionExecutionResult.Failure(pageResult)
+                        : ActionExecutionResult.Success(pageResult);
+
+                case "wait":
+                    var milliseconds = Math.Clamp(action.Milliseconds, 100, 8000);
+                    await Task.Delay(milliseconds, cancellationToken).ConfigureAwait(false);
+                    return ActionExecutionResult.Success($"Подождал {milliseconds} мс.");
+
+                default:
+                    return ActionExecutionResult.Failure($"Действие «{action.Type}» не разрешено в текущей версии.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (
+            ex is not OutOfMemoryException &&
+            ex is not StackOverflowException &&
+            ex is not AccessViolationException)
+        {
+            return ActionExecutionResult.Failure($"Не удалось выполнить действие «{action.Type}»: {ex.Message}");
         }
     }
-
 
     private bool IsSensitiveTarget(int x, int y)
     {
-        string[] sensitiveWords = ["удалить", "delete", "remove", "оплатить", "pay", "купить", "buy",
-            "заказать", "purchase", "отправить", "send", "publish", "опубликовать", "подтвердить оплату"];
-        foreach (var element in _uiAutomation.GetVisibleElements(250))
-        {
-            if (!sensitiveWords.Any(word => element.Name.Contains(word, StringComparison.OrdinalIgnoreCase)))
-                continue;
-            if (x >= element.X && x <= element.X + element.Width &&
-                y >= element.Y && y <= element.Y + element.Height)
-                return true;
-        }
-        return false;
+        return _uiAutomation.IsSensitiveElementAtPoint(x, y, out _);
     }
+
+    private static bool IncludesEnterKey(string combo) =>
+        combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(part => part.Equals("enter", StringComparison.OrdinalIgnoreCase) ||
+                         part.Equals("return", StringComparison.OrdinalIgnoreCase) ||
+                         part.Equals("ввод", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsResearchFailure(string result) =>
+        result.StartsWith("Пустой поисковый запрос.", StringComparison.OrdinalIgnoreCase) ||
+        result.StartsWith("Поисковая система не вернула", StringComparison.OrdinalIgnoreCase) ||
+        result.StartsWith("Адрес отклонён:", StringComparison.OrdinalIgnoreCase) ||
+        result.StartsWith("Переход отклонён:", StringComparison.OrdinalIgnoreCase) ||
+        result.StartsWith("Страница вернула тип", StringComparison.OrdinalIgnoreCase) ||
+        result.Contains("не содержит извлекаемого текста", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSafeGameKeyCombo(string combo)
     {
@@ -130,7 +180,7 @@ public sealed class BrainActionExecutor
             "control+alt+delete" or "alt+f4" or "win+x";
     }
 
-    private static string OpenAllowedApplication(string target)
+    private static ActionExecutionResult OpenAllowedApplication(string target)
     {
         var executable = target.Trim().ToLowerInvariant() switch
         {
@@ -142,19 +192,24 @@ public sealed class BrainActionExecutor
             "browser" or "браузер" => "https://www.google.com",
             _ => null
         };
+
         if (executable is null)
-            return $"Приложение «{target}» не входит в список разрешённых для запуска.";
+            return ActionExecutionResult.Failure($"Приложение «{target}» не входит в список разрешённых для запуска.");
+
         Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true });
-        return $"Открыл приложение: {target}.";
+        return ActionExecutionResult.Success($"Открыл приложение: {target}.");
     }
 
-    private static string OpenWebAddress(string address)
+    private static ActionExecutionResult OpenWebAddress(string address)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            return "Отклонён адрес: разрешены только обычные HTTP/HTTPS-ссылки.";
+            return ActionExecutionResult.Failure("Отклонён адрес: разрешены только обычные HTTP/HTTPS-ссылки.");
+
+        if (WebResearchService.IsPrivateOrLocalHost(uri.Host))
+            return ActionExecutionResult.Failure("Отклонён адрес: Mozg не открывает localhost, внутренние IP и локальные сетевые устройства.");
 
         Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-        return $"Открыл страницу: {uri.Host}.";
+        return ActionExecutionResult.Success($"Открыл страницу: {uri.Host}.");
     }
 }

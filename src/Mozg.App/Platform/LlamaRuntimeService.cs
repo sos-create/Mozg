@@ -122,13 +122,13 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         startInfo.ArgumentList.Add("--alias");
         startInfo.ArgumentList.Add("mozg-local");
         startInfo.ArgumentList.Add("--ctx-size");
-        startInfo.ArgumentList.Add("4096");
+        startInfo.ArgumentList.Add("8192");
         startInfo.ArgumentList.Add("--batch-size");
         startInfo.ArgumentList.Add("512");
         startInfo.ArgumentList.Add("--ubatch-size");
         startInfo.ArgumentList.Add("128");
         startInfo.ArgumentList.Add("--image-max-tokens");
-        startInfo.ArgumentList.Add("256");
+        startInfo.ArgumentList.Add("1024");
         startInfo.ArgumentList.Add("--threads");
         startInfo.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount - 1, 2, 8).ToString());
         startInfo.ArgumentList.Add("--n-gpu-layers");

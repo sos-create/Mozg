@@ -89,7 +89,7 @@ jobs:
       - name: Build llama-server
         shell: pwsh
         run: |
-          cmake --build external/llama.cpp/build --config Release --target llama-server --parallel
+          cmake --build external/llama.cpp/build --config Release --target llama-server --parallel 2
           if ($LASTEXITCODE -ne 0) { throw "llama-server build failed" }
           $exe = Get-ChildItem external/llama.cpp/build -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
           if (-not $exe) { throw "llama-server.exe not found after build" }
@@ -102,11 +102,11 @@ jobs:
           if (-not $exe) { throw "llama-server.exe not found for argument smoke test" }
           $help = (& $exe.FullName --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
-          $required = @("--model", "--mmproj", "--alias", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--jinja", "--no-webui")
+          $required = @("--model", "--mmproj", "--alias", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--jinja", "--no-webui", "--no-mmproj-offload")
           foreach ($flag in $required) {
             if (-not $help.Contains($flag)) { throw "llama-server help does not expose required runtime flag: $flag" }
           }
-          $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 99 --ctx-size 4096 --batch-size 512 --ubatch-size 128 --image-max-tokens 256 --threads 4 --host 127.0.0.1 --port 38911 --jinja --no-webui 2>&1 | Out-String)
+          $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 99 --ctx-size 8192 --batch-size 512 --ubatch-size 128 --image-max-tokens 1024 --threads 4 --host 127.0.0.1 --port 38911 --jinja --no-webui --no-mmproj-offload 2>&1 | Out-String)
           if ($LASTEXITCODE -eq 0) { throw "llama-server unexpectedly started with nonexistent model files" }
           if ($probe -match "(?i)unknown argument|unrecognized option|invalid value|invalid integer|unknown option|missing value") {
             throw "Mozg runtime arguments are not accepted by this llama-server build: $probe"
@@ -217,28 +217,35 @@ jobs:
           $stderr = Join-Path $env:RUNNER_TEMP "mozg-llama-smoke.stderr.log"
           $server = $null
           Add-Type -AssemblyName System.Drawing
-          $imagePath = Join-Path $env:RUNNER_TEMP "mozg-vlm-smoke.png"
-          $bitmap = [System.Drawing.Bitmap]::new(720, 220)
-          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-          $font = [System.Drawing.Font]::new("Arial", 64, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-          try {
-            $graphics.Clear([System.Drawing.Color]::White)
-            $graphics.DrawString("MOZG TEST 123", $font, [System.Drawing.Brushes]::Black, 24, 66)
-            $bitmap.Save($imagePath, [System.Drawing.Imaging.ImageFormat]::Png)
+
+          function New-SmokeImage([string]$Path, [string]$Text) {
+            $bitmap = [System.Drawing.Bitmap]::new(720, 220)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $font = [System.Drawing.Font]::new("Arial", 64, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+            try {
+              $graphics.Clear([System.Drawing.Color]::White)
+              $graphics.DrawString($Text, $font, [System.Drawing.Brushes]::Black, 24, 66)
+              $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+            }
+            finally {
+              $font.Dispose()
+              $graphics.Dispose()
+              $bitmap.Dispose()
+            }
           }
-          finally {
-            $font.Dispose()
-            $graphics.Dispose()
-            $bitmap.Dispose()
-          }
+
+          $screenImage = Join-Path $env:RUNNER_TEMP "mozg-vlm-screen.png"
+          $cameraImage = Join-Path $env:RUNNER_TEMP "mozg-vlm-camera.png"
+          New-SmokeImage $screenImage "MOZG TEST 123"
+          New-SmokeImage $cameraImage "CAMERA FRAME 456"
 
           $arguments = @(
             "--model", $model, "--mmproj", $mmproj,
             "--host", "127.0.0.1", "--port", "$port",
-            "--alias", "mozg-local", "--ctx-size", "4096",
+            "--alias", "mozg-local", "--ctx-size", "8192",
             "--batch-size", "512", "--ubatch-size", "128",
-            "--image-max-tokens", "256", "--threads", "4",
-            "--n-gpu-layers", "0", "--jinja", "--no-webui"
+            "--image-max-tokens", "1024", "--threads", "4",
+            "--n-gpu-layers", "0", "--no-mmproj-offload", "--jinja", "--no-webui"
           )
           try {
             $server = Start-Process -FilePath $serverExe -ArgumentList $arguments -WorkingDirectory $runtime -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
@@ -259,22 +266,25 @@ jobs:
               throw "Qwen3-VL server did not become healthy within 10 minutes: $details"
             }
 
-            $imageBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($imagePath))
+            $screenBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($screenImage))
+            $cameraBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($cameraImage))
             $requestBody = @{
               model = "mozg-local"
               temperature = 0
-              max_tokens = 80
+              max_tokens = 120
               stream = $false
+              response_format = @{ type = "json_object" }
               messages = @(
                 @{
                   role = "system"
-                  content = "You are a precise visual test. Respond only with the large text visible in the image."
+                  content = "Return only valid JSON with string keys screen_text and camera_text. Read the large text in both images exactly."
                 },
                 @{
                   role = "user"
                   content = @(
-                    @{ type = "text"; text = "Read the large black text in this image exactly." },
-                    @{ type = "image_url"; image_url = @{ url = "data:image/png;base64,$imageBase64" } }
+                    @{ type = "text"; text = "Read the large black text in the first image as screen_text and the second image as camera_text." },
+                    @{ type = "image_url"; image_url = @{ url = "data:image/png;base64,$screenBase64" } },
+                    @{ type = "image_url"; image_url = @{ url = "data:image/png;base64,$cameraBase64" } }
                   )
                 }
               )
@@ -282,10 +292,15 @@ jobs:
             $response = Invoke-RestMethod -Method Post -Uri ($baseUrl + "v1/chat/completions") -ContentType "application/json" -Body $requestBody -TimeoutSec 300
             $answer = [string]$response.choices[0].message.content
             if ([string]::IsNullOrWhiteSpace($answer)) { throw "Qwen3-VL returned an empty answer." }
-            if ($answer -notmatch "(?i)MOZG|123") {
-              throw "Qwen3-VL did not read the known text from the image. Response: $answer"
+            try { $parsed = $answer | ConvertFrom-Json -ErrorAction Stop }
+            catch { throw "Qwen3-VL returned invalid JSON: $answer" }
+            if ([string]$parsed.screen_text -notmatch "(?i)MOZG|123") {
+              throw "Qwen3-VL did not read the screen image correctly. Response: $answer"
             }
-            Write-Host "Qwen3-VL image-understanding smoke test passed: $answer"
+            if ([string]$parsed.camera_text -notmatch "(?i)CAMERA|456") {
+              throw "Qwen3-VL did not read the camera image correctly. Response: $answer"
+            }
+            Write-Host "Qwen3-VL two-image inference smoke test passed: $answer"
           }
           finally {
             if ($server -and -not $server.HasExited) {
@@ -325,6 +340,80 @@ jobs:
       - name: Publish self-contained Windows x64
         shell: pwsh
         run: ./scripts/publish.ps1 -Runtime win-x64
+      - name: Smoke test installer and full uninstall
+        shell: pwsh
+        run: |
+          $publish = Join-Path $PWD "artifacts/publish"
+          $installScript = Join-Path $publish "Install-Mozg.ps1"
+          $uninstallScript = Join-Path $publish "Uninstall-Mozg.ps1"
+          foreach ($script in @($installScript, $uninstallScript, (Join-Path $PWD "scripts/publish.ps1"))) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw "PowerShell syntax error in $script : $($errors[0].Message)" }
+          }
+
+          $testRoot = Join-Path $env:RUNNER_TEMP "MozgInstallSmoke"
+          $oldLocal = $env:LOCALAPPDATA
+          $oldAppData = $env:APPDATA
+          $env:LOCALAPPDATA = Join-Path $testRoot "Local"
+          $env:APPDATA = Join-Path $testRoot "Roaming"
+          $programs = Join-Path $env:APPDATA "Microsoft/Windows/Start Menu/Programs"
+          $startup = Join-Path $programs "Startup"
+          New-Item -ItemType Directory -Force -Path $programs, $startup | Out-Null
+          try {
+            & $installScript -Source $publish
+            $installedExe = Join-Path $env:LOCALAPPDATA "Programs/Mozg/Mozg.exe"
+            $dataRoot = Join-Path $env:LOCALAPPDATA "Mozg"
+            $modelDir = Join-Path $dataRoot "Models"
+            if (-not (Test-Path $installedExe)) { throw "Installer did not copy Mozg.exe." }
+            if (-not (Test-Path (Join-Path $programs "Mozg.lnk"))) { throw "Installer did not create the Start Menu shortcut." }
+            if (-not (Test-Path (Join-Path $programs "Удалить Mozg.lnk"))) { throw "Installer did not create the uninstall shortcut." }
+            if (-not (Test-Path (Join-Path $startup "Mozg.lnk"))) { throw "Installer did not create the startup shortcut." }
+
+            New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+            Set-Content -Path (Join-Path $modelDir "sentinel.gguf") -Value "test-model-data"
+            & (Join-Path $env:LOCALAPPDATA "Programs/Mozg/Uninstall-Mozg.ps1")
+
+            foreach ($path in @(
+              (Join-Path $env:LOCALAPPDATA "Programs/Mozg"),
+              $dataRoot,
+              (Join-Path $programs "Mozg.lnk"),
+              (Join-Path $programs "Удалить Mozg.lnk"),
+              (Join-Path $startup "Mozg.lnk")
+            )) {
+              if (Test-Path $path) { throw "Uninstaller left a file or directory behind: $path" }
+            }
+            Write-Host "Installer/uninstaller smoke test passed, including removal of a downloaded-model sentinel."
+          }
+          finally {
+            $env:LOCALAPPDATA = $oldLocal
+            $env:APPDATA = $oldAppData
+            if (Test-Path $testRoot) { Remove-Item $testRoot -Recurse -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Verify portable ZIP contents
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipPath = Join-Path $PWD "artifacts/Mozg-win-x64.zip"
+          if (-not (Test-Path $zipPath)) { throw "Portable ZIP was not created." }
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            $names = $archive.Entries | ForEach-Object { $_.FullName }
+            foreach ($required in @(
+              "Mozg.exe", "Install-Mozg.ps1", "Uninstall-Mozg.ps1",
+              "LlamaRuntime/llama-server.exe", "SpeechRuntime/whisper-cli.exe",
+              "CameraRuntime/MozgCamera.dll", "Licenses/README.md"
+            )) {
+              if ($names -notcontains $required) { throw "Portable ZIP is missing required file: $required" }
+            }
+            $modelFiles = $names | Where-Object { $_ -match '(?i)\.gguf$|\.safetensors$|ggml-base\.bin$|Qwen3VL' }
+            if ($modelFiles) { throw "Portable ZIP must not contain model weights: $($modelFiles -join ', ')" }
+            Write-Host "Portable ZIP structure passed. Entries: $($names.Count)"
+          }
+          finally { $archive.Dispose() }
+
       - name: Upload portable build
         uses: actions/upload-artifact@v4
         with:
