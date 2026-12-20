@@ -51,7 +51,7 @@ public sealed class AgentBrainService
         var successfulActionHistory = isResuming
             ? pending!.ActionHistory.ToList()
             : new List<string>();
-        var firstStep = isResuming ? Math.Clamp(pending!.LastCompletedStep + 1, 1, MaximumActionsPerSession) : 1;
+        var firstStep = isResuming ? pending!.LastCompletedStep + 1 : 1;
         string? cameraImagePath = null;
 
         var relevantSkills = await _skills.FindRelevantAsync(userGoal, 3, cancellationToken).ConfigureAwait(false);
@@ -69,13 +69,14 @@ public sealed class AgentBrainService
             progress?.Report("Продолжаю незавершённую задачу после предыдущего запуска…");
         }
 
-        for (var step = firstStep; step <= MaximumActionsPerSession; step++)
+        for (var sessionStep = 1; sessionStep <= MaximumActionsPerSession; sessionStep++)
         {
+            var step = firstStep + sessionStep - 1;
             cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report($"Mozg смотрит на экран и планирует действие {step}/{MaximumActionsPerSession}…");
+            progress?.Report($"Mozg смотрит на экран: действие {sessionStep}/{MaximumActionsPerSession}, общий шаг №{step}…");
 
             var capture = await Task.Run(() => _screenCapture.Capture(), cancellationToken).ConfigureAwait(false);
-            if (CameraEnabled && (step == 1 || step % 3 == 0))
+            if (CameraEnabled && (sessionStep == 1 || sessionStep % 3 == 0))
             {
                 try
                 {
@@ -94,29 +95,47 @@ public sealed class AgentBrainService
             var memories = await _memory.ReadRecentAsync(10, cancellationToken).ConfigureAwait(false);
 
             var decision = await _brain.DecideAsync(
-                userGoal, step, previousResult, capture.FilePath, elements, memories, relevantSkills, relevantKnowledge, cameraImagePath, cancellationToken).ConfigureAwait(false);
+                userGoal, step, sessionStep, previousResult, capture.FilePath, elements, memories,
+                relevantSkills, relevantKnowledge, cameraImagePath, cancellationToken).ConfigureAwait(false);
 
-            if (decision.Done || decision.Action is null)
+            if (decision.Done)
             {
                 var final = string.IsNullOrWhiteSpace(decision.Say)
-                    ? "Модель завершила задачу, новых действий не предложено."
+                    ? "Модель сообщила, что задача завершена."
                     : decision.Say.Trim();
-                if (step > 1 && successfulActionHistory.Count > 0 && decision.Done)
+                if (successfulActionHistory.Count > 0)
                 {
                     await _skills.SaveSuccessfulAsync(userGoal, successfulActionHistory, cancellationToken).ConfigureAwait(false);
                     await _memory.AppendAsync("skill-learned", $"Сохранён успешный навык для задачи: {userGoal}", cancellationToken).ConfigureAwait(false);
                 }
                 await _pendingTasks.ClearAsync(cancellationToken).ConfigureAwait(false);
                 await _memory.AppendAsync("assistant", final, cancellationToken).ConfigureAwait(false);
-                LastActionChangedScreen = step > 1;
+                LastActionChangedScreen = successfulActionHistory.Count > 0;
                 return final;
             }
 
+            if (decision.Action is null)
+            {
+                var noAction = string.IsNullOrWhiteSpace(decision.Say)
+                    ? "Модель не предложила следующее действие. Незавершённая цель сохранена."
+                    : decision.Say.Trim() + "\\nЦель сохранена; её можно продолжить после проверки.";
+                await _memory.AppendAsync("assistant", noAction, cancellationToken).ConfigureAwait(false);
+                return noAction;
+            }
+
             var action = decision.Action;
-            progress?.Report($"Шаг {step}/8: {DescribeAction(action)}");
+            var description = DescribeAction(action);
+            progress?.Report($"Действие {sessionStep}/{MaximumActionsPerSession}: {description}");
+
+            // Persist an intent before touching the desktop. On an unexpected shutdown,
+            // the next run sees that the action result is unknown and must inspect the screen first.
+            var intentResult = $"Действие «{description}» было отправлено; результат ещё не подтверждён. Сначала осмотри экран и не повторяй его вслепую.";
+            await _pendingTasks.SaveAsync(new PendingAgentTask(
+                userGoal, startedAt, DateTimeOffset.Now, step - 1, intentResult, successfulActionHistory.ToArray()), cancellationToken).ConfigureAwait(false);
+
             previousResult = await _actions.ExecuteAsync(action, cancellationToken).ConfigureAwait(false);
-            await _memory.AppendAsync("action", $"{DescribeAction(action)} -> {previousResult}", cancellationToken).ConfigureAwait(false);
-            successfulActionHistory.Add($"{DescribeAction(action)}; результат: {previousResult}");
+            await _memory.AppendAsync("action", $"{description} -> {previousResult}", cancellationToken).ConfigureAwait(false);
+            successfulActionHistory.Add($"{description}; результат: {previousResult}");
             await _pendingTasks.SaveAsync(new PendingAgentTask(
                 userGoal, startedAt, DateTimeOffset.Now, step, previousResult, successfulActionHistory.ToArray()), cancellationToken).ConfigureAwait(false);
 
