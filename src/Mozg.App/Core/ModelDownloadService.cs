@@ -16,16 +16,19 @@ public sealed class ModelDownloadService
 
     public string LanguageModelPath => Path.Combine(_modelDirectory, ModelCatalog.LanguageModel.FileName);
     public string VisionProjectorPath => Path.Combine(_modelDirectory, ModelCatalog.VisionProjector.FileName);
+    public string WhisperModelPath => Path.Combine(_modelDirectory, ModelCatalog.WhisperBase.FileName);
 
     public bool AreModelsInstalled =>
         IsComplete(LanguageModelPath, ModelCatalog.LanguageModel.ExpectedSizeBytes) &&
-        IsComplete(VisionProjectorPath, ModelCatalog.VisionProjector.ExpectedSizeBytes);
+        IsComplete(VisionProjectorPath, ModelCatalog.VisionProjector.ExpectedSizeBytes) &&
+        IsComplete(WhisperModelPath, ModelCatalog.WhisperBase.ExpectedSizeBytes);
 
     public async Task EnsureModelsAsync(IProgress<ModelDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         Directory.CreateDirectory(_modelDirectory);
         await DownloadAssetAsync(ModelCatalog.LanguageModel, progress, cancellationToken).ConfigureAwait(false);
         await DownloadAssetAsync(ModelCatalog.VisionProjector, progress, cancellationToken).ConfigureAwait(false);
+        await DownloadAssetAsync(ModelCatalog.WhisperBase, progress, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task DownloadAssetAsync(ModelAsset asset, IProgress<ModelDownloadProgress>? progress, CancellationToken cancellationToken)
