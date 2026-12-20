@@ -15,6 +15,7 @@
                 <TextBlock Text="Локальное управление компьютером" FontSize="12" Foreground="#FF9AA8BA"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox x:Name="CameraEnabledCheckBox" Content="Камера" IsChecked="False" Click="CameraToggle_Click" Margin="10,0" VerticalAlignment="Center"/>
                 <Button x:Name="InstallBrainButton" Content="Загрузить мозг (~1,7 ГБ)" Click="InstallBrain_Click" Padding="16,9" Margin="4" Background="#FF356FD1" Foreground="White" BorderThickness="0"/>
                 <Button Content="Обновить экран" Click="Refresh_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>
                 <Button Content="Список окон" Click="Windows_Click" Padding="16,9" Margin="4" Background="#FF26364C" Foreground="White" BorderThickness="0"/>

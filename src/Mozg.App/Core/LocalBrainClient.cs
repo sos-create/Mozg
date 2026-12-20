@@ -19,6 +19,7 @@ public sealed class LocalBrainClient
         IReadOnlyList<UiElementInfo> visibleElements,
         IReadOnlyList<MemoryEntry> recentMemory,
         IReadOnlyList<LearnedSkill> relevantSkills,
+        string? cameraImagePath,
         CancellationToken cancellationToken = default)
     {
         if (!await _runtime.IsHealthyAsync(cancellationToken).ConfigureAwait(false))
@@ -74,6 +75,29 @@ public sealed class LocalBrainClient
         var imageBytes = await File.ReadAllBytesAsync(screenshotPath, cancellationToken).ConfigureAwait(false);
         var imageData = Convert.ToBase64String(imageBytes);
 
+        var messageContent = new List<object>
+        {
+            new
+            {
+                type = "text",
+                text = userPrompt + "\n\nПохожие ранее успешные навыки:\n" + FormatSkills(relevantSkills) +
+                    (string.IsNullOrWhiteSpace(cameraImagePath)
+                        ? "\n\nКадр камеры не предоставлен."
+                        : "\n\nВторое изображение — свежий кадр с камеры помещения; первое изображение — снимок экрана.")
+            },
+            new { type = "image_url", image_url = new { url = $"data:image/png;base64,{imageData}" } }
+        };
+
+        if (!string.IsNullOrWhiteSpace(cameraImagePath) && File.Exists(cameraImagePath))
+        {
+            var cameraBytes = await File.ReadAllBytesAsync(cameraImagePath, cancellationToken).ConfigureAwait(false);
+            messageContent.Add(new
+            {
+                type = "image_url",
+                image_url = new { url = $"data:image/png;base64,{Convert.ToBase64String(cameraBytes)}" }
+            });
+        }
+
         var request = new
         {
             model = "mozg-local",
@@ -85,15 +109,7 @@ public sealed class LocalBrainClient
             messages = new object[]
             {
                 new { role = "system", content = systemPrompt },
-                new
-                {
-                    role = "user",
-                    content = new object[]
-                    {
-                        new { type = "text", text = userPrompt + "\n\nПохожие ранее успешные навыки:\n" + FormatSkills(relevantSkills) },
-                        new { type = "image_url", image_url = new { url = $"data:image/png;base64,{imageData}" } }
-                    }
-                }
+                new { role = "user", content = messageContent }
             }
         };
 

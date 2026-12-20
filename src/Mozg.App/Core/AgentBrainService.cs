@@ -10,11 +10,14 @@ public sealed class AgentBrainService
     private readonly BrainActionExecutor _actions;
     private readonly AgentMemoryStore _memory;
     private readonly SkillStore _skills;
+    private readonly CameraCaptureService _camera;
 
+    public bool CameraEnabled { get; set; }
     public bool LastActionChangedScreen { get; private set; }
 
     public AgentBrainService(LocalBrainClient brain, ScreenCaptureService screenCapture,
-        UiAutomationService uiAutomation, BrainActionExecutor actions, AgentMemoryStore memory, SkillStore skills)
+        UiAutomationService uiAutomation, BrainActionExecutor actions, AgentMemoryStore memory,
+        SkillStore skills, CameraCaptureService camera)
     {
         _brain = brain;
         _screenCapture = screenCapture;
@@ -22,6 +25,7 @@ public sealed class AgentBrainService
         _actions = actions;
         _memory = memory;
         _skills = skills;
+        _camera = camera;
     }
 
     public async Task<string> RunTaskAsync(
@@ -34,6 +38,7 @@ public sealed class AgentBrainService
 
         var previousResult = "Это первый шаг; действий ещё не было.";
         var successfulActionHistory = new List<string>();
+        string? cameraImagePath = null;
         var relevantSkills = await _skills.FindRelevantAsync(userGoal, 3, cancellationToken).ConfigureAwait(false);
         if (relevantSkills.Count > 0)
             progress?.Report($"Нашёл {relevantSkills.Count} похожих сохранённых навыка(ов)…");
@@ -44,11 +49,26 @@ public sealed class AgentBrainService
             progress?.Report($"Mozg смотрит на экран и планирует действие {step}/8…");
 
             var capture = await Task.Run(() => _screenCapture.Capture(), cancellationToken).ConfigureAwait(false);
+            if (CameraEnabled && (step == 1 || step % 3 == 0))
+            {
+                try
+                {
+                    progress?.Report("Получаю кадр с камеры…");
+                    cameraImagePath = await _camera.CaptureFirstCameraAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    cameraImagePath = null;
+                    previousResult = $"Камера сейчас недоступна: {ex.Message}";
+                }
+            }
+
             var elements = await Task.Run(() => _uiAutomation.GetVisibleElements(100), cancellationToken).ConfigureAwait(false);
             var memories = await _memory.ReadRecentAsync(10, cancellationToken).ConfigureAwait(false);
 
             var decision = await _brain.DecideAsync(
-                userGoal, step, previousResult, capture.FilePath, elements, memories, relevantSkills, cancellationToken).ConfigureAwait(false);
+                userGoal, step, previousResult, capture.FilePath, elements, memories, relevantSkills, cameraImagePath, cancellationToken).ConfigureAwait(false);
 
             if (decision.Done || decision.Action is null)
             {

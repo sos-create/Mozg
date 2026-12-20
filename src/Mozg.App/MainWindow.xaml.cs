@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private readonly UiAutomationService _uiAutomation = new();
     private readonly AgentMemoryStore _memory = new();
     private readonly SkillStore _skills = new();
+    private readonly CameraCaptureService _camera = new();
     private readonly AgentCommandProcessor _agent;
     private readonly ModelDownloadService _modelDownloads = new();
     private readonly MicrophoneCaptureService _microphone = new();
@@ -36,12 +37,13 @@ public partial class MainWindow : Window
         var brainClient = new LocalBrainClient(_runtime);
         var webResearch = new WebResearchService();
         var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation, _screenCapture, webResearch);
-        _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor, _memory, _skills);
+        _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor, _memory, _skills, _camera);
 
         Loaded += async (_, _) =>
         {
             await RefreshScreenAsync();
             await InitializeBrainIfPresentAsync();
+            _brainAgent.CameraEnabled = CameraEnabledCheckBox.IsChecked == true;
             if (!_brainReady)
                 StatusText.Text = "Mozg готов. Установи локальный мозг для понимания задач и экрана.";
         };
@@ -179,6 +181,14 @@ public partial class MainWindow : Window
             StatusText.Text = "Не удалось озвучить ответ";
             ResultText.Text = ex.Message;
         }
+    }
+
+    private void CameraToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _brainAgent.CameraEnabled = CameraEnabledCheckBox.IsChecked == true;
+        BrainStatusText.Text = _brainAgent.CameraEnabled
+            ? "Камера включена для анализа задач"
+            : "Камера отключена";
     }
 
     private async void Execute_Click(object sender, RoutedEventArgs e) => await ExecuteCommandAsync();

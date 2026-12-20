@@ -6,12 +6,16 @@ $output = Join-Path $root "artifacts/publish"
 $zip = Join-Path $root "artifacts/Mozg-$Runtime.zip"
 $nativeRuntime = Join-Path $root "artifacts/native/LlamaRuntime"
 $speechRuntime = Join-Path $root "artifacts/native/SpeechRuntime"
+$cameraRuntime = Join-Path $root "artifacts/native/CameraRuntime"
 
 if (-not (Test-Path (Join-Path $nativeRuntime "llama-server.exe"))) {
     throw "Built-in llama-server.exe was not staged. Build the native runtime before publishing Mozg."
 }
 if (-not (Test-Path (Join-Path $speechRuntime "whisper-cli.exe"))) {
     throw "Built-in whisper-cli.exe was not staged. Build the speech runtime before publishing Mozg."
+}
+if (-not (Test-Path (Join-Path $cameraRuntime "MozgCamera.dll"))) {
+    throw "Built-in MozgCamera.dll was not staged. Build the camera runtime before publishing Mozg."
 }
 
 if (Test-Path $output) { Remove-Item $output -Recurse -Force }
@@ -27,6 +31,10 @@ Copy-Item (Join-Path $nativeRuntime "*") $runtimeOutput -Recurse -Force
 $speechOutput = Join-Path $output "SpeechRuntime"
 New-Item -ItemType Directory -Path $speechOutput -Force | Out-Null
 Copy-Item (Join-Path $speechRuntime "*") $speechOutput -Recurse -Force
+$cameraOutput = Join-Path $output "CameraRuntime"
+New-Item -ItemType Directory -Path $cameraOutput -Force | Out-Null
+Get-ChildItem $cameraRuntime -File | Where-Object { $_.Name -ne "MozgCameraSmokeTest.exe" } |
+    Copy-Item -Destination $cameraOutput -Force
 
 Copy-Item (Join-Path $PSScriptRoot "install.ps1") (Join-Path $output "Install-Mozg.ps1") -Force
 Copy-Item (Join-Path $PSScriptRoot "uninstall.ps1") (Join-Path $output "Uninstall-Mozg.ps1") -Force
