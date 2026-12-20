@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Threading.Channels;
 using Mozg.Core;
 using Mozg.Platform;
 
@@ -29,6 +30,7 @@ public partial class MainWindow : Window
     private readonly AgentBrainService _brainAgent;
     private CancellationTokenSource? _activeCommand;
     private CancellationTokenSource? _voiceOperation;
+    private Task? _voiceTask;
     private CancellationTokenSource? _modelInstallOperation;
     private bool _brainReady;
     private bool _applicationEnabled;
@@ -83,6 +85,11 @@ public partial class MainWindow : Window
             _activeCommand?.Cancel();
             _voiceOperation?.Cancel();
             _modelInstallOperation?.Cancel();
+            if (_voiceTask is not null)
+            {
+                try { await _voiceTask; }
+                catch (OperationCanceledException) { }
+            }
             _screenPreviewTimer.Stop();
             await _screenCapture.StopContinuousCaptureAsync();
             _screenCapture.Dispose();
@@ -97,6 +104,13 @@ public partial class MainWindow : Window
     {
         if (_applicationEnabled || _modelInstallOperation is not null)
             return;
+
+        if (_voiceTask is { IsCompleted: false })
+        {
+            try { await _voiceTask; }
+            catch (OperationCanceledException) { }
+        }
+        _voiceTask = null;
 
         _modelInstallOperation = new CancellationTokenSource();
         var token = _modelInstallOperation.Token;
@@ -160,6 +174,9 @@ public partial class MainWindow : Window
         {
             _applicationEnabled = false;
             _brainReady = false;
+            _screenPreviewTimer.Stop();
+            try { await _screenCapture.StopContinuousCaptureAsync(); } catch { }
+            try { await _runtime.StopAsync(); } catch { }
             AppStateText.Text = "ОШИБКА ЗАПУСКА";
             BrainStatusText.Text = "Не удалось запустить локальный мозг";
             MicrophoneStatusText.Text = "Не используется";
@@ -179,7 +196,7 @@ public partial class MainWindow : Window
     private async void StopApplication_Click(object sender, RoutedEventArgs e) =>
         await StopApplicationAsync();
 
-    private async Task StopApplicationAsync()
+    private async Task StopApplicationAsync(bool waitForVoice = true)
     {
         var wasRunning = _applicationEnabled || _brainReady || _modelInstallOperation is not null;
         _applicationEnabled = false;
@@ -188,6 +205,13 @@ public partial class MainWindow : Window
         _activeCommand?.Cancel();
         _voiceOperation?.Cancel();
         _modelInstallOperation?.Cancel();
+
+        if (waitForVoice && _voiceTask is not null)
+        {
+            try { await _voiceTask; }
+            catch (OperationCanceledException) { }
+            _voiceTask = null;
+        }
 
         _screenPreviewTimer.Stop();
         await _screenCapture.StopContinuousCaptureAsync();
@@ -224,81 +248,161 @@ public partial class MainWindow : Window
 
     private void BeginContinuousListening()
     {
-        _voiceOperation?.Cancel();
+        if (_voiceTask is { IsCompleted: false })
+            return;
+
         _voiceOperation?.Dispose();
         _voiceOperation = new CancellationTokenSource();
-        _ = ContinuousListeningLoopAsync(_voiceOperation.Token);
+        _voiceTask = ContinuousListeningLoopAsync(_voiceOperation.Token);
     }
 
     private async Task ContinuousListeningLoopAsync(CancellationToken cancellationToken)
     {
+        // Microphone capture runs independently of Whisper and the intent classifier.
+        // The small bounded queue absorbs normal inference delays without growing forever.
+        var audioQueue = Channel.CreateBounded<string>(new BoundedChannelOptions(3)
+        {
+            FullMode = BoundedChannelFullMode.Wait,
+            SingleReader = true,
+            SingleWriter = true
+        });
+        var captureTask = CaptureAudioSegmentsAsync(audioQueue.Writer, cancellationToken);
+
         AppendLog("Контекстное прослушивание запущено. Ключевое слово не требуется.");
+
+        try
+        {
+            await foreach (var wavPath in audioQueue.Reader.ReadAllAsync(cancellationToken))
+            {
+                try
+                {
+                    StatusText.Text = "РАСПОЗНАЮ РЕЧЬ";
+                    var recognized = await _whisper.TranscribeRussianAsync(wavPath, cancellationToken);
+                    if (string.IsNullOrWhiteSpace(recognized))
+                        continue;
+
+                    var context = await _memory.ReadContextAsync(recognized, 8, cancellationToken);
+                    var intention = await _brainClient.ClassifyAddressedSpeechAsync(
+                        recognized, context, cancellationToken);
+
+                    if (!intention.IsAddressed || string.IsNullOrWhiteSpace(intention.Command))
+                        continue;
+
+                    var command = intention.Command.Trim();
+                    AppendLog($"Распознано обращение к Mozg: {command}");
+
+                    if (IsStopListeningCommand(command))
+                    {
+                        // This loop cannot await itself. Cancelling its token stops the producer.
+                        await StopApplicationAsync(waitForVoice: false);
+                        break;
+                    }
+
+                    CommandBox.Text = command;
+                    ResultText.Text = $"Распознано обращение: {command}";
+                    await ExecuteCommandAsync();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await Task.Delay(200, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (InvalidOperationException ex) when (
+                    ex.Message.Contains("Не удалось распознать речь", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                catch (IOException ex) when (ex.Message.Contains("без текстового результата", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                catch (Exception ex)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                        throw;
+
+                    StatusText.Text = "ОШИБКА ПРОСЛУШИВАНИЯ";
+                    MicrophoneStatusText.Text = "Ошибка распознавания или контекстного анализа";
+                    AppendLog(ex.ToString(), isError: true);
+                    await Task.Delay(1200, cancellationToken);
+                }
+                finally
+                {
+                    TryDeleteAudioFile(wavPath);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected when the user turns Mozg off or closes the window.
+        }
+        finally
+        {
+            audioQueue.Writer.TryComplete();
+            try { await captureTask; }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { AppendLog(ex.ToString(), isError: true); }
+
+            while (audioQueue.Reader.TryRead(out var pendingPath))
+                TryDeleteAudioFile(pendingPath);
+        }
+    }
+
+    private async Task CaptureAudioSegmentsAsync(
+        ChannelWriter<string> writer,
+        CancellationToken cancellationToken)
+    {
+        string? lastReportedError = null;
+        var lastReportedAt = DateTimeOffset.MinValue;
 
         while (!cancellationToken.IsCancellationRequested && _applicationEnabled)
         {
+            string? wavPath = null;
             try
             {
                 StatusText.Text = "СЛУШАЮ МИКРОФОН";
-                MicrophoneStatusText.Text = "Слышу речь · проверяю, обращаются ли ко мне";
-                var wavPath = await _microphone.RecordWavAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                MicrophoneStatusText.Text = "Микрофон активен · слушаю речь";
+                wavPath = await _microphone.RecordWavAsync(TimeSpan.FromSeconds(5), cancellationToken);
 
-                StatusText.Text = "РАСПОЗНАЮ РЕЧЬ";
-                var recognized = await _whisper.TranscribeRussianAsync(wavPath, cancellationToken);
-                if (string.IsNullOrWhiteSpace(recognized))
-                    continue;
-
-                // Ambient speech is not sent to the task executor. The local model only
-                // classifies whether this utterance was meant for Mozg, using recent dialogue.
-                var context = await _memory.ReadContextAsync(recognized, 8, cancellationToken);
-                var intention = await _brainClient.ClassifyAddressedSpeechAsync(
-                    recognized, context, cancellationToken);
-
-                if (!intention.IsAddressed || string.IsNullOrWhiteSpace(intention.Command))
-                    continue;
-
-                var command = intention.Command.Trim();
-                AppendLog($"Распознано обращение к Mozg: {command}");
-
-                if (IsStopListeningCommand(command))
-                {
-                    await StopApplicationAsync();
-                    break;
-                }
-
-                CommandBox.Text = command;
-                ResultText.Text = $"Распознано обращение: {command}";
-                await ExecuteCommandAsync();
-                cancellationToken.ThrowIfCancellationRequested();
-                await Task.Delay(250, cancellationToken);
+                // Queue this finished segment, then immediately capture the next one
+                // while the consumer transcribes and classifies the previous segment.
+                await writer.WriteAsync(wavPath, cancellationToken);
+                wavPath = null;
             }
             catch (OperationCanceledException)
             {
-                break;
+                if (wavPath is not null) TryDeleteAudioFile(wavPath);
+                throw;
             }
             catch (InvalidOperationException ex) when (
-                ex.Message.Contains("слишком мало звука", StringComparison.OrdinalIgnoreCase) ||
-                ex.Message.Contains("Не удалось распознать речь", StringComparison.OrdinalIgnoreCase))
+                ex.Message.Contains("слишком мало звука", StringComparison.OrdinalIgnoreCase))
             {
-                // A quiet segment is normal while the assistant waits for someone to speak.
-                continue;
-            }
-            catch (IOException ex) when (ex.Message.Contains("без текстового результата", StringComparison.OrdinalIgnoreCase))
-            {
-                // A silent segment has no transcript.
-                continue;
+                if (wavPath is not null) TryDeleteAudioFile(wavPath);
             }
             catch (Exception ex)
             {
-                if (cancellationToken.IsCancellationRequested)
-                    break;
+                if (wavPath is not null) TryDeleteAudioFile(wavPath);
 
-                StatusText.Text = "ОШИБКА ПРОСЛУШИВАНИЯ";
-                MicrophoneStatusText.Text = "Ошибка микрофона или распознавания";
-                AppendLog(ex.ToString(), isError: true);
-                try { await Task.Delay(1200, cancellationToken); }
-                catch (OperationCanceledException) { break; }
+                if (!string.Equals(lastReportedError, ex.Message, StringComparison.Ordinal) ||
+                    DateTimeOffset.Now - lastReportedAt > TimeSpan.FromSeconds(30))
+                {
+                    lastReportedError = ex.Message;
+                    lastReportedAt = DateTimeOffset.Now;
+                    await Dispatcher.InvokeAsync(() => AppendLog(ex.ToString(), isError: true));
+                }
+
+                try { await Task.Delay(1500, cancellationToken); }
+                catch (OperationCanceledException) { throw; }
             }
         }
+    }
+
+    private static void TryDeleteAudioFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static bool IsStopListeningCommand(string command)
