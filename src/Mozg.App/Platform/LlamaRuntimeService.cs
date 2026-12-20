@@ -48,12 +48,12 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
                 StopProcess();
                 throw;
             }
-            catch (Exception gpuError) when (gpuError is InvalidOperationException or TimeoutException)
+            catch (Exception gpuError) when (gpuError is not OperationCanceledException)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 StopProcess();
 
-                WriteRuntimeLog($"GPU/Vulkan startup failed; retrying with CPU-only mode. Reason: {gpuError.Message}");
+                WriteRuntimeLog($"GPU/Vulkan startup failed; retrying with CPU-only mode. Reason: {gpuError.GetType().Name}: {gpuError.Message}");
                 try
                 {
                     await StartServerAsync(useGpuAuto: false, cancellationToken).ConfigureAwait(false);
