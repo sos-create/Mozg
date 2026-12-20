@@ -100,7 +100,8 @@ if (Test-Path $licenseSource) {
 $pdb = Join-Path $output "Mozg.pdb"
 if (Test-Path $pdb) { Remove-Item $pdb -Force }
 
-Compress-Archive -Path (Join-Path $output "*") -DestinationPath $zip -Force
+# GGUF files are already quantized; avoid spending CPU to recompress multi-GB weights.
+Compress-Archive -Path (Join-Path $output "*") -DestinationPath $zip -CompressionLevel NoCompression -Force
 $installedBytes = [long](Get-ChildItem $output -File -Recurse | Measure-Object -Property Length -Sum).Sum
 $maximumInstalledBytes = 5000000000
 if ($installedBytes -gt $maximumInstalledBytes) {
