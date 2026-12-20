@@ -101,10 +101,15 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
     {
         StopProcess();
 
+        // llama.cpp auto-discovers dynamic backend DLLs next to the executable.
+        // A CPU fallback must not load ggml-vulkan.dll on a machine without a usable GPU:
+        // isolate the CPU runtime in its own directory and omit Vulkan backend DLLs.
+        var executablePath = useGpuAuto ? RuntimePath : PrepareCpuRuntime();
+
         var startInfo = new ProcessStartInfo
         {
-            FileName = RuntimePath,
-            WorkingDirectory = Path.GetDirectoryName(RuntimePath)!,
+            FileName = executablePath,
+            WorkingDirectory = Path.GetDirectoryName(executablePath)!,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -170,6 +175,37 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         }
 
         throw new TimeoutException("Локальная модель не успела загрузиться за 5 минут.");
+    }
+
+    private string PrepareCpuRuntime()
+    {
+        var sourceDirectory = Path.GetDirectoryName(RuntimePath)!;
+        var cpuDirectory = AppPaths.EnsureDirectory("CpuRuntime");
+
+        foreach (var existingFile in Directory.EnumerateFiles(cpuDirectory))
+            File.Delete(existingFile);
+
+        foreach (var sourceFile in Directory.EnumerateFiles(sourceDirectory))
+        {
+            var fileName = Path.GetFileName(sourceFile);
+            if (Path.GetExtension(sourceFile).Equals(".dll", StringComparison.OrdinalIgnoreCase) &&
+                fileName.Contains("vulkan", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            File.Copy(sourceFile, Path.Combine(cpuDirectory, fileName), overwrite: true);
+        }
+
+        var cpuExecutable = Path.Combine(cpuDirectory, "llama-server.exe");
+        if (!File.Exists(cpuExecutable))
+            throw new FileNotFoundException(
+                "Не удалось подготовить изолированный CPU runtime llama.cpp.",
+                cpuExecutable);
+
+        if (Directory.EnumerateFiles(cpuDirectory, "*vulkan*.dll", SearchOption.TopDirectoryOnly).Any())
+            throw new InvalidOperationException("CPU runtime содержит Vulkan backend DLL; изоляция CPU-режима не удалась.");
+
+        WriteRuntimeLog($"Prepared CPU-only runtime in {cpuDirectory}; Vulkan backend DLLs were excluded.");
+        return cpuExecutable;
     }
 
     private async Task ValidateInferenceAsync(CancellationToken cancellationToken)

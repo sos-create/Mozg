@@ -207,7 +207,15 @@ jobs:
       - name: Smoke test Qwen3-VL image understanding
         shell: pwsh
         run: |
-          $runtime = Join-Path $PWD "artifacts/native/LlamaRuntime"
+          $bundledRuntime = Join-Path $PWD "artifacts/native/LlamaRuntime"
+          $runtime = Join-Path $env:RUNNER_TEMP "MozgCpuRuntime"
+          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
+          Get-ChildItem $bundledRuntime -File | Where-Object {
+            -not ($_.Extension -ieq ".dll" -and $_.Name -match "(?i)vulkan")
+          } | Copy-Item -Destination $runtime -Force
+          if (Get-ChildItem $runtime -Filter "*vulkan*.dll" -File) {
+            throw "CPU smoke runtime unexpectedly contains a Vulkan backend DLL."
+          }
           $serverExe = Join-Path $runtime "llama-server.exe"
           $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
           $model = Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
