@@ -113,7 +113,10 @@ public sealed class ScreenCaptureService : IDisposable
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
-            catch (Exception ex) when (ex is ExternalException or InvalidOperationException or ArgumentException)
+            catch (Exception ex) when (
+                ex is not OutOfMemoryException &&
+                ex is not StackOverflowException &&
+                ex is not AccessViolationException)
             {
                 // A temporarily unavailable/locked desktop must not terminate the capture loop.
             }
