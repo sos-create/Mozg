@@ -97,11 +97,11 @@ jobs:
           if (-not $exe) { throw "llama-server.exe not found for argument smoke test" }
           $help = (& $exe.FullName --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
-          $required = @("--model", "--mmproj", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--jinja", "--no-webui")
+          $required = @("--model", "--mmproj", "--alias", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--jinja", "--no-webui")
           foreach ($flag in $required) {
             if (-not $help.Contains($flag)) { throw "llama-server help does not expose required runtime flag: $flag" }
           }
-          $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --n-gpu-layers 99 --ctx-size 4096 --batch-size 512 --ubatch-size 128 --threads 4 --host 127.0.0.1 --port 0 --jinja --no-webui 2>&1 | Out-String)
+          $probe = (& $exe.FullName --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 99 --ctx-size 4096 --batch-size 512 --ubatch-size 128 --image-max-tokens 256 --threads 4 --host 127.0.0.1 --port 38911 --jinja --no-webui 2>&1 | Out-String)
           if ($LASTEXITCODE -eq 0) { throw "llama-server unexpectedly started with nonexistent model files" }
           if ($probe -match "unknown argument|unrecognized option|invalid value|invalid integer|unknown option") {
             throw "Mozg runtime arguments are not accepted by this llama-server build: $probe"
