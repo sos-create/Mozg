@@ -22,6 +22,16 @@ public sealed class ScreenCaptureService
         using (var graphics = Graphics.FromImage(bitmap))
             graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
         bitmap.Save(path, ImageFormat.Png);
+
+        // Only the most recent screen frame is required by the UI and agent.
+        foreach (var oldFrame in Directory.EnumerateFiles(AppPaths.Screenshots, "screen-*.png")
+                     .Where(file => !string.Equals(file, path, StringComparison.OrdinalIgnoreCase)))
+        {
+            try { File.Delete(oldFrame); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
         return new ScreenCaptureResult(path, bounds.Width, bounds.Height, bounds.Left, bounds.Top, DateTimeOffset.Now);
     }
 }

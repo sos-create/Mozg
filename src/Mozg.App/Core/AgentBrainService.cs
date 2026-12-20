@@ -1,3 +1,4 @@
+using System.IO;
 using Mozg.Platform;
 
 namespace Mozg.Core;
@@ -94,9 +95,18 @@ public sealed class AgentBrainService
             var elements = await Task.Run(() => _uiAutomation.GetVisibleElements(100), cancellationToken).ConfigureAwait(false);
             var memories = await _memory.ReadRecentAsync(10, cancellationToken).ConfigureAwait(false);
 
-            var decision = await _brain.DecideAsync(
-                userGoal, step, sessionStep, previousResult, capture.FilePath, elements, memories,
-                relevantSkills, relevantKnowledge, cameraImagePath, cancellationToken).ConfigureAwait(false);
+            BrainDecision decision;
+            try
+            {
+                decision = await _brain.DecideAsync(
+                    userGoal, step, sessionStep, previousResult, capture.FilePath, elements, memories,
+                    relevantSkills, relevantKnowledge, cameraImagePath, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                TryDeleteCameraFrame(cameraImagePath);
+                cameraImagePath = null;
+            }
 
             if (decision.Done)
             {
@@ -158,6 +168,14 @@ public sealed class AgentBrainService
         const string limitMessage = "Я выполнил до 24 последовательных шагов и сохранил незавершённую задачу. Её можно продолжить после проверки результата.";
         await _memory.AppendAsync("assistant", limitMessage, cancellationToken).ConfigureAwait(false);
         return limitMessage;
+    }
+
+    private static void TryDeleteCameraFrame(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static string DescribeAction(BrainAction action) => action.Type.ToLowerInvariant() switch
