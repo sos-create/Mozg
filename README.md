@@ -35,23 +35,19 @@ dotnet build src/Mozg.App/Mozg.App.csproj -c Release
 - `artifacts/publish/Mozg.exe` — приложение;
 - `artifacts/Mozg-win-x64.zip` — переносимый архив для Windows x64.
 
-Для установки:
+После распаковки ZIP в нём находятся `Mozg.exe`, `Install-Mozg.ps1` и `Uninstall-Mozg.ps1`. Для установки запусти PowerShell в распакованной папке и выполни:
 
 ```powershell
-./scripts/install.ps1 -Source ./artifacts/publish
+./Install-Mozg.ps1
 ```
 
 Добавить запуск вместе с Windows:
 
 ```powershell
-./scripts/install.ps1 -Source ./artifacts/publish -AutoStart
+./Install-Mozg.ps1 -AutoStart
 ```
 
-Для полного удаления:
-
-```powershell
-./scripts/uninstall.ps1
-```
+Для полного удаления выбери «Удалить Mozg» в меню «Пуск» или запусти `Uninstall-Mozg.ps1`. Скрипт удаляет приложение, память, снимки экрана, кэш и скачанные модели из каталога Mozg.
 
 ## Команды
 
