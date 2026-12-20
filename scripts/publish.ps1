@@ -39,6 +39,13 @@ Get-ChildItem $cameraRuntime -File | Where-Object { $_.Name -ne "MozgCameraSmoke
 Copy-Item (Join-Path $PSScriptRoot "install.ps1") (Join-Path $output "Install-Mozg.ps1") -Force
 Copy-Item (Join-Path $PSScriptRoot "uninstall.ps1") (Join-Path $output "Uninstall-Mozg.ps1") -Force
 
+$licenseSource = Join-Path $root "licenses"
+if (Test-Path $licenseSource) {
+    $licenseOutput = Join-Path $output "Licenses"
+    New-Item -ItemType Directory -Path $licenseOutput -Force | Out-Null
+    Copy-Item (Join-Path $licenseSource "*") $licenseOutput -Recurse -Force
+}
+
 $pdb = Join-Path $output "Mozg.pdb"
 if (Test-Path $pdb) { Remove-Item $pdb -Force }
 

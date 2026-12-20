@@ -68,7 +68,7 @@ dotnet build src/Mozg.App/Mozg.App.csproj -c Release
 - `найди в интернете запрос`
 - `сделай скрин`
 
-Подробности: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Подробности: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Лицензии встроенных движков и моделей: [licenses/README.md](licenses/README.md).
 
 ## Хранение и удаление данных
 
