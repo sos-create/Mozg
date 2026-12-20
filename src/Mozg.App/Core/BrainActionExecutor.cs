@@ -46,9 +46,11 @@ public sealed class BrainActionExecutor
 
                     var absoluteX = bounds.Left + action.X;
                     var absoluteY = bounds.Top + action.Y;
-                    if (IsSensitiveTarget(absoluteX, absoluteY))
+                    if (IsSensitiveTarget(absoluteX, absoluteY, out var sensitiveContext) &&
+                        !RequestSensitiveActionApproval(
+                            $"Mozg собирается нажать элемент «{sensitiveContext}». Это может отправить сообщение/публикацию, удалить данные или подтвердить покупку/платёж. Разрешить именно этот один щелчок?"))
                         return ActionExecutionResult.Failure(
-                            "Остановил клик: рядом находится элемент, связанный с удалением, оплатой, покупкой, отправкой или публикацией. Нужна отдельная явная команда пользователя.");
+                            "Действие отменено: пользователь не дал явное согласие. Ничего не было отправлено и оплачено.");
 
                     var doubleClick = action.Type.Equals("double_click", StringComparison.OrdinalIgnoreCase);
                     _input.Click(absoluteX, absoluteY, count: doubleClick ? 2 : 1);
@@ -71,8 +73,12 @@ public sealed class BrainActionExecutor
                         return ActionExecutionResult.Failure($"Остановлена потенциально опасная комбинация клавиш: {action.Combo}.");
                     if (_uiAutomation.IsFocusedPasswordField(out var keyPasswordField))
                         return ActionExecutionResult.Failure($"Нажатие клавиш заблокировано: в фокусе поле пароля «{keyPasswordField}». Ввод паролей выполняй вручную.");
-                    if (IncludesEnterKey(action.Combo) && _uiAutomation.IsFocusedElementSensitive(out var focusedContext))
-                        return ActionExecutionResult.Failure($"Нажатие Enter заблокировано: фокус находится внутри потенциально необратимой операции («{focusedContext}»). Проверь и подтверди её вручную.");
+                    if (IncludesEnterKey(action.Combo) &&
+                        _uiAutomation.IsFocusedElementSensitive(out var focusedContext) &&
+                        !RequestSensitiveActionApproval(
+                            $"Mozg собирается нажать Enter в области «{focusedContext}». Это может отправить сообщение, подтвердить публикацию, покупку или платёж. Разрешить только это нажатие?"))
+                        return ActionExecutionResult.Failure(
+                            "Нажатие Enter отменено: пользователь не дал явное согласие.");
                     _input.PressKeyCombo(action.Combo);
                     return ActionExecutionResult.Success($"Нажата комбинация {action.Combo}.");
 
@@ -147,9 +153,22 @@ public sealed class BrainActionExecutor
         }
     }
 
-    private bool IsSensitiveTarget(int x, int y)
+    private bool IsSensitiveTarget(int x, int y, out string context)
     {
-        return _uiAutomation.IsSensitiveElementAtPoint(x, y, out _);
+        return _uiAutomation.IsSensitiveElementAtPoint(x, y, out context);
+    }
+
+    private static bool RequestSensitiveActionApproval(string message)
+    {
+        // Approval is requested for each individual irreversible action. No remembered
+        // approval, batch approval, or model-generated text can authorize later actions.
+        var answer = MessageBox.Show(
+            message,
+            "Mozg — требуется разрешение",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2);
+        return answer == DialogResult.Yes;
     }
 
     private static bool IncludesEnterKey(string combo) =>
