@@ -14,6 +14,8 @@ public partial class MainWindow : Window
     private readonly UiAutomationService _uiAutomation = new();
     private readonly AgentMemoryStore _memory = new();
     private readonly SkillStore _skills = new();
+    private readonly AppSettingsStore _settingsStore = new();
+    private MozgAppSettings _settings = new();
     private readonly CameraCaptureService _camera = new();
     private readonly AgentCommandProcessor _agent;
     private readonly ModelDownloadService _modelDownloads = new();
@@ -41,9 +43,18 @@ public partial class MainWindow : Window
 
         Loaded += async (_, _) =>
         {
+            _settings = await _settingsStore.LoadAsync();
+            CameraEnabledCheckBox.IsChecked = _settings.CameraEnabled;
+            ListenContinuouslyCheckBox.IsChecked = false;
+            _brainAgent.CameraEnabled = _settings.CameraEnabled;
             await RefreshScreenAsync();
             await InitializeBrainIfPresentAsync();
-            _brainAgent.CameraEnabled = CameraEnabledCheckBox.IsChecked == true;
+            _brainAgent.CameraEnabled = _settings.CameraEnabled;
+            if (_settings.ContinuousListeningEnabled && _brainReady)
+            {
+                ListenContinuouslyCheckBox.IsChecked = true;
+                BeginContinuousListening();
+            }
             if (!_brainReady)
                 StatusText.Text = "Mozg готов. Установи локальный мозг для понимания задач и экрана.";
         };
@@ -173,6 +184,8 @@ public partial class MainWindow : Window
         if (ListenContinuouslyCheckBox.IsChecked != true)
         {
             _voiceOperation?.Cancel();
+            _settings = _settings with { ContinuousListeningEnabled = false };
+            await _settingsStore.SaveAsync(_settings);
             StatusText.Text = "Постоянное прослушивание выключено";
             return;
         }
@@ -180,14 +193,24 @@ public partial class MainWindow : Window
         if (!_modelDownloads.AreModelsInstalled || !_brainReady)
         {
             ListenContinuouslyCheckBox.IsChecked = false;
+            _settings = _settings with { ContinuousListeningEnabled = false };
+            await _settingsStore.SaveAsync(_settings);
             ResultText.Text = "Сначала установи и запусти локальный мозг.";
             return;
         }
 
+        _settings = _settings with { ContinuousListeningEnabled = true };
+        await _settingsStore.SaveAsync(_settings);
+        BeginContinuousListening();
+        await Task.CompletedTask;
+    }
+
+    private void BeginContinuousListening()
+    {
         _voiceOperation?.Cancel();
         _voiceOperation?.Dispose();
         _voiceOperation = new CancellationTokenSource();
-        await ContinuousListeningLoopAsync(_voiceOperation.Token);
+        _ = ContinuousListeningLoopAsync(_voiceOperation.Token);
     }
 
     private async Task ContinuousListeningLoopAsync(CancellationToken cancellationToken)
@@ -215,6 +238,8 @@ public partial class MainWindow : Window
                 if (IsStopListeningCommand(command))
                 {
                     ListenContinuouslyCheckBox.IsChecked = false;
+                    _settings = _settings with { ContinuousListeningEnabled = false };
+                    await _settingsStore.SaveAsync(_settings, cancellationToken);
                     await _speaker.SpeakRussianAsync("Хорошо, перестаю слушать.", cancellationToken);
                     break;
                 }
@@ -243,17 +268,29 @@ public partial class MainWindow : Window
                 // A quiet five-second segment is normal while waiting for the wake word.
                 continue;
             }
+            catch (IOException ex) when (ex.Message.Contains("без текстового результата", StringComparison.OrdinalIgnoreCase))
+            {
+                // A completely silent segment can produce no transcript file.
+                continue;
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
             catch (Exception ex)
             {
                 ResultText.Text = $"Ошибка голосового режима: {ex.Message}";
                 StatusText.Text = "Голосовой режим приостановлен из-за ошибки";
-                await Task.Delay(1200, cancellationToken);
+                try { await Task.Delay(1200, cancellationToken); }
+                catch (OperationCanceledException) { break; }
             }
         }
 
         if (!cancellationToken.IsCancellationRequested)
         {
             ListenContinuouslyCheckBox.IsChecked = false;
+            _settings = _settings with { ContinuousListeningEnabled = false };
+            try { await _settingsStore.SaveAsync(_settings); } catch (IOException) { }
             StatusText.Text = "Постоянное прослушивание выключено";
             BrainStatusText.Text = "Камера: " + (_brainAgent.CameraEnabled ? "включена" : "отключена");
         }
@@ -305,9 +342,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CameraToggle_Click(object sender, RoutedEventArgs e)
+    private async void CameraToggle_Click(object sender, RoutedEventArgs e)
     {
         _brainAgent.CameraEnabled = CameraEnabledCheckBox.IsChecked == true;
+        _settings = _settings with { CameraEnabled = _brainAgent.CameraEnabled };
+        await _settingsStore.SaveAsync(_settings);
         BrainStatusText.Text = _brainAgent.CameraEnabled
             ? "Камера включена для анализа задач"
             : "Камера отключена";
@@ -410,11 +449,13 @@ public partial class MainWindow : Window
             : string.Join(Environment.NewLine, windows.Select((w, i) => $"{i + 1}. {w.Title}"));
     }
 
-    private void Stop_Click(object sender, RoutedEventArgs e)
+    private async void Stop_Click(object sender, RoutedEventArgs e)
     {
         _activeCommand?.Cancel();
         _voiceOperation?.Cancel();
         ListenContinuouslyCheckBox.IsChecked = false;
+        _settings = _settings with { ContinuousListeningEnabled = false };
+        await _settingsStore.SaveAsync(_settings);
         StatusText.Text = "Запрошена остановка команды";
     }
 }
