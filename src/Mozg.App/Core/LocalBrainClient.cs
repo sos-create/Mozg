@@ -32,7 +32,7 @@ public sealed class LocalBrainClient
         var systemPrompt = """
 Ты — локальный искусственный интеллект Mozg, управляющий Windows как телом.
 Отвечай пользователю на русском языке. У тебя есть только те органы управления, которые перечислены ниже.
-Тебе передано последнее изображение рабочего стола и доступные элементы Windows UI Automation.
+Тебе передано последнее изображение рабочего стола, доступные элементы Windows UI Automation и отдельный список ярлыков рабочего стола, если Explorer их предоставил. Сопоставляй подписи ярлыков с их видимым положением на снимке; не выдумывай названия и назначение значков, если подпись или изображение не позволяют определить их уверенно.
 Твоя задача — понять намерение пользователя, выбрать ОДНО следующее действие, дождаться проверки результата на следующем шаге и только потом продолжать.
 Не выдумывай элементы, координаты, состояние окон или результаты действий. Координаты щелчка и координаты перечисленных элементов UI Automation отсчитываются от левого верхнего угла видимого снимка экрана (не от глобального виртуального рабочего стола Windows). mouse_move использует относительное смещение от текущего положения курсора.
 Если ты не знаешь игру, программу, назначение элемента интерфейса, сочетание клавиш или не уверен во внешнем факте, не угадывай: сначала используй search_web, затем read_url для подходящих публичных источников. Сопоставь найденное с тем, что реально видно на экране, и только после этого выбирай действие. Если источники противоречат друг другу или не дают ответа, сообщи об этом и задай пользователю один конкретный вопрос.
@@ -62,6 +62,9 @@ public sealed class LocalBrainClient
 
         var elementLines = string.Join("\n", visibleElements.Take(70).Select((e, i) =>
             $"{i + 1}. {e.Name} [{e.ControlType}] x={e.X:0} y={e.Y:0} w={e.Width:0} h={e.Height:0}"));
+        var desktopIconLines = string.Join("\n", visibleElements
+            .Where(element => element.ControlType.Equals("DesktopIcon", StringComparison.OrdinalIgnoreCase))
+            .Select((element, index) => $"{index + 1}. {element.Name} x={element.X:0} y={element.Y:0} w={element.Width:0} h={element.Height:0}"));
         var memoryLines = string.Join("\n", recentMemory.TakeLast(8).Select(m => $"{m.Time:HH:mm} [{m.Kind}] {m.Content}"));
         var userPrompt = $"""
 Цель пользователя: {userGoal}
@@ -70,6 +73,9 @@ public sealed class LocalBrainClient
 
 Доступные элементы интерфейса:
 {(string.IsNullOrWhiteSpace(elementLines) ? "(элементы не распознаны через Windows UI Automation)" : elementLines)}
+
+Ярлыки рабочего стола, отдельно полученные из Explorer:
+{(string.IsNullOrWhiteSpace(desktopIconLines) ? "(Windows UI Automation не предоставила список ярлыков рабочего стола; не выдумывай их)" : desktopIconLines)}
 
 Последние записи памяти:
 {(string.IsNullOrWhiteSpace(memoryLines) ? "(пока нет)" : memoryLines)}
