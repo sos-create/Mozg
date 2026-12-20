@@ -61,6 +61,7 @@ start "" "%~dp0Mozg.exe"
 $removeLauncher = Join-Path $installRoot "Remove-Mozg.cmd"
 @'
 @echo off
+cd /d "%TEMP%"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Uninstall-Mozg.ps1"
 '@ | Set-Content -Path $removeLauncher -Encoding ASCII
 
