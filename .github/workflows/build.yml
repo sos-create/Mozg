@@ -31,9 +31,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout Mozg
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: Checkout Whisper speech engine
@@ -133,7 +133,7 @@ jobs:
           $global:LASTEXITCODE = 0
 
       - name: Cache local model smoke fixtures
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/MozgModelSmoke
           key: mozg-qwen3vl2b-q4km-d38d39-whisper-base-0b364b56
@@ -395,7 +395,7 @@ jobs:
 
       - name: Upload Qwen smoke logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Mozg-Qwen-smoke-logs
           path: ${{ runner.temp }}/mozg-llama-*.log
@@ -548,7 +548,7 @@ jobs:
 
       - name: Publish offline installer as a GitHub Release
         if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/continuous-screen-vision-25fps-v6')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.release_tag || 'mozg-offline-v0.1.0' }}
           target_commitish: ${{ github.sha }}
@@ -560,6 +560,7 @@ jobs:
             Select an external drive during installation. The installed folder is capped at 5 GB.
           files: artifacts/Mozg-win-x64.zip
           fail_on_unmatched_files: true
+          overwrite_files: true
           prerelease: true
           make_latest: false
         env:
