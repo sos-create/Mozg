@@ -28,7 +28,7 @@ public partial class MainWindow : Window
         _agent = new AgentCommandProcessor(_screenCapture, _windows, _uiAutomation, _memory);
         _runtime = new LlamaRuntimeService(_modelDownloads);
         var brainClient = new LocalBrainClient(_runtime);
-        var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation);
+        var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation, _screenCapture);
         _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor, _memory);
 
         Loaded += async (_, _) =>
