@@ -1,10 +1,10 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using Mozg.Platform;
 
-using System.Net.Http;
 namespace Mozg.Core;
 
 public sealed record ModelDownloadProgress(string FileName, long DownloadedBytes, long? TotalBytes, string Stage)
@@ -16,37 +16,52 @@ public sealed class ModelDownloadService
 {
     private static readonly HttpClient Http = CreateClient();
     private readonly string _modelDirectory = AppPaths.Models;
-    private readonly HardwareProfileService _hardware;
 
-    public ModelDownloadService(HardwareProfileService hardware) => _hardware = hardware;
-
-    private ModelAsset LanguageAsset => ModelCatalog.GetLanguageModel(_hardware.Current);
-    private ModelAsset VisionAsset => ModelCatalog.GetVisionProjector(_hardware.Current);
-
-    public string LanguageModelPath => Path.Combine(_modelDirectory, LanguageAsset.FileName);
-    public string VisionProjectorPath => Path.Combine(_modelDirectory, VisionAsset.FileName);
+    public string LanguageModelPath => Path.Combine(_modelDirectory, ModelCatalog.LanguageModel.FileName);
+    public string VisionProjectorPath => Path.Combine(_modelDirectory, ModelCatalog.VisionProjector.FileName);
     public string WhisperModelPath => Path.Combine(_modelDirectory, ModelCatalog.WhisperBase.FileName);
-    public HardwareProfile Hardware => _hardware.Current;
-    public double TotalDownloadGb => ModelCatalog.GetTotalDownloadBytes(_hardware.Current) / 1_000_000_000d;
+    public double TotalDownloadGb => ModelCatalog.TotalDownloadBytes / 1_000_000_000d;
 
     public bool AreModelsInstalled =>
-        HasExpectedSize(LanguageModelPath, LanguageAsset.ExpectedSizeBytes) &&
-        HasExpectedSize(VisionProjectorPath, VisionAsset.ExpectedSizeBytes) &&
+        HasExpectedSize(LanguageModelPath, ModelCatalog.LanguageModel.ExpectedSizeBytes) &&
+        HasExpectedSize(VisionProjectorPath, ModelCatalog.VisionProjector.ExpectedSizeBytes) &&
         HasExpectedSize(WhisperModelPath, ModelCatalog.WhisperBase.ExpectedSizeBytes);
 
     public async Task<bool> VerifyInstalledModelsAsync(CancellationToken cancellationToken = default)
     {
-        return await IsValidAsync(LanguageModelPath, LanguageAsset, cancellationToken).ConfigureAwait(false) &&
-               await IsValidAsync(VisionProjectorPath, VisionAsset, cancellationToken).ConfigureAwait(false) &&
+        return await IsValidAsync(LanguageModelPath, ModelCatalog.LanguageModel, cancellationToken).ConfigureAwait(false) &&
+               await IsValidAsync(VisionProjectorPath, ModelCatalog.VisionProjector, cancellationToken).ConfigureAwait(false) &&
                await IsValidAsync(WhisperModelPath, ModelCatalog.WhisperBase, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task EnsureModelsAsync(IProgress<ModelDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         Directory.CreateDirectory(_modelDirectory);
-        await DownloadAssetAsync(LanguageAsset, progress, cancellationToken).ConfigureAwait(false);
-        await DownloadAssetAsync(VisionAsset, progress, cancellationToken).ConfigureAwait(false);
+        await DownloadAssetAsync(ModelCatalog.LanguageModel, progress, cancellationToken).ConfigureAwait(false);
+        await DownloadAssetAsync(ModelCatalog.VisionProjector, progress, cancellationToken).ConfigureAwait(false);
         await DownloadAssetAsync(ModelCatalog.WhisperBase, progress, cancellationToken).ConfigureAwait(false);
+
+        // Delete model files left by the former Q8 build after the fixed setup has been downloaded.
+        foreach (var obsoleteName in new[]
+        {
+            "Qwen3-VL-2B-Instruct-Q8_0.gguf",
+            "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"
+        })
+        {
+            foreach (var obsoletePath in new[] {
+                Path.Combine(_modelDirectory, obsoleteName),
+                Path.Combine(_modelDirectory, obsoleteName + ".part")
+            })
+            {
+                try
+                {
+                    if (File.Exists(obsoletePath))
+                        File.Delete(obsoletePath);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
     }
 
     private async Task DownloadAssetAsync(ModelAsset asset, IProgress<ModelDownloadProgress>? progress, CancellationToken cancellationToken)
@@ -131,8 +146,6 @@ public sealed class ModelDownloadService
         }
 
         await file.FlushAsync(cancellationToken).ConfigureAwait(false);
-        // Close the exclusive write handle before hashing or moving the completed file.
-        // FileShare.None otherwise prevents the verification stream from opening on Windows.
         await file.DisposeAsync().ConfigureAwait(false);
         var actualSize = new FileInfo(partial).Length;
         if (actualSize < asset.ExpectedSizeBytes * 0.98)

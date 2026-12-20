@@ -20,8 +20,7 @@ public partial class MainWindow : Window
     private MozgAppSettings _settings = new();
     private readonly CameraCaptureService _camera = new();
     private readonly AgentCommandProcessor _agent;
-    private readonly HardwareProfileService _hardwareProfile;
-    private readonly ModelDownloadService _modelDownloads;
+    private readonly ModelDownloadService _modelDownloads = new();
     private readonly MicrophoneCaptureService _microphone = new();
     private readonly SpeechOutputService _speaker = new();
     private readonly WhisperCliService _whisper;
@@ -37,9 +36,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        _hardwareProfile = new HardwareProfileService();
-        _modelDownloads = new ModelDownloadService(_hardwareProfile);
-        HardwareProfileText.Text = _hardwareProfile.Current.UserSummary;
         SetDownloadButtonLabel();
 
         _agent = new AgentCommandProcessor(_screenCapture, _windows, _uiAutomation, _memory);
@@ -110,9 +106,7 @@ public partial class MainWindow : Window
             await _runtime.StartAsync();
             _brainReady = true;
             InstallBrainButton.Content = "Мозг подключён";
-            BrainStatusText.Text = _runtime.UsingCpuFallback
-                ? "Локальный мозг работает в CPU-режиме по профилю оборудования"
-                : "Локальный мозг работает: Vulkan GPU";
+            BrainStatusText.Text = "Локальный мозг работает в лёгком CPU-режиме (2 потока)";
             StatusText.Text = "Мозг загружен. Можно ставить задачи обычным языком.";
         }
         catch (Exception ex)
@@ -158,9 +152,7 @@ public partial class MainWindow : Window
 
             _brainReady = true;
             InstallBrainButton.Content = "Мозг подключён";
-            BrainStatusText.Text = _runtime.UsingCpuFallback
-                ? "Локальный мозг работает в CPU-режиме по профилю оборудования"
-                : "Локальный мозг работает: Vulkan GPU";
+            BrainStatusText.Text = "Локальный мозг работает в лёгком CPU-режиме (2 потока)";
             StatusText.Text = "Мозг загружен. Теперь можно давать задачи обычным языком.";
             ResultText.Text = "Локальная мультимодальная модель установлена и запущена. Mozg анализирует снимки экрана и выбирает следующие действия.";
             if (_settings.ContinuousListeningEnabled)

@@ -63,21 +63,21 @@ jobs:
           Write-Host "Speech runtime files:"
           Get-ChildItem $target | Select-Object Name, Length
 
-      - name: Download and stage pinned llama.cpp Vulkan runtime
+      - name: Download and stage pinned llama.cpp CPU runtime
         shell: pwsh
         run: |
           $version = "b13504"
           $commit = "53e4a1aa6f88a40e9046d23f43b28e9d6c32b8ee"
-          $url = "https://github.com/ggml-org/llama.cpp/releases/download/$version/llama-b13504-bin-win-vulkan-x64.zip"
-          $expectedSha256 = "f3901a2d52d93a5f22b30925da3c676938cd695b7c7534fba349d97ea161a608"
-          $archive = Join-Path $env:RUNNER_TEMP "llama-$version-win-vulkan-x64.zip"
-          $extract = Join-Path $env:RUNNER_TEMP "llama-$version-win-vulkan"
+          $url = "https://github.com/ggml-org/llama.cpp/releases/download/$version/llama-b13504-bin-win-cpu-x64.zip"
+          $expectedSha256 = "f8647c89d4667cfcde779ac2b748cf200972604cb6e3ecda672c04af958f2226"
+          $archive = Join-Path $env:RUNNER_TEMP "llama-$version-win-cpu-x64.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "llama-$version-win-cpu"
           $target = Join-Path $PWD "artifacts/native/LlamaRuntime"
 
           Invoke-WebRequest -Uri $url -OutFile $archive -Headers @{ "User-Agent" = "Mozg-CI/1.0" }
           $actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualSha256 -ne $expectedSha256) {
-            throw "llama.cpp $version Vulkan archive SHA-256 mismatch: expected $expectedSha256, received $actualSha256"
+            throw "llama.cpp $version CPU archive SHA-256 mismatch: expected $expectedSha256, received $actualSha256"
           }
 
           if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
@@ -86,48 +86,46 @@ jobs:
           Expand-Archive -Path $archive -DestinationPath $extract -Force
 
           $server = Get-ChildItem $extract -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
-          if (-not $server) { throw "llama-server.exe was not found inside the official $version Vulkan archive." }
+          if (-not $server) { throw "llama-server.exe was not found inside the official $version CPU archive." }
           Copy-Item (Join-Path $server.Directory.FullName "*") $target -Recurse -Force
 
           $stagedServer = Join-Path $target "llama-server.exe"
           if (-not (Test-Path $stagedServer)) { throw "Could not stage llama-server.exe at the runtime root." }
-          $vulkanBackend = Get-ChildItem $target -Filter "*vulkan*.dll" -File -Recurse | Select-Object -First 1
-          if (-not $vulkanBackend) { throw "Official $version Vulkan archive does not contain its Vulkan backend DLL." }
+          $vulkanBackend = Get-ChildItem $target -Filter "*vulkan*.dll" -File -Recurse
+          if ($vulkanBackend) { throw "CPU runtime must not contain Vulkan backend DLLs." }
 
           & $stagedServer --version
           if ($LASTEXITCODE -ne 0) { throw "Official llama-server.exe failed its version smoke test." }
 
           Write-Host "Pinned llama.cpp version: $version ($commit)"
           Write-Host "Verified archive SHA-256: $actualSha256"
-          Write-Host "Staged Vulkan backend: $($vulkanBackend.Name)"
+          Write-Host "Runtime is CPU-only; no Vulkan backend is packaged."
           Get-ChildItem $target -Recurse | Select-Object FullName, Length
 
       - name: Validate llama-server runtime arguments
         shell: pwsh
         run: |
           $exe = Join-Path $PWD "artifacts/native/LlamaRuntime/llama-server.exe"
-          if (-not (Test-Path $exe)) { throw "llama-server.exe not found in the pinned runtime." }
+          if (-not (Test-Path $exe)) { throw "llama-server.exe not found in the pinned CPU runtime." }
           $help = (& $exe --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
-          $required = @("--model", "--mmproj", "--alias", "--device", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--host", "--port", "--load-mode", "--jinja", "--no-webui", "--no-mmproj-offload")
+          $required = @("--model", "--mmproj", "--alias", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--threads-batch", "--host", "--port", "--load-mode", "--jinja", "--no-webui")
           foreach ($flag in $required) {
-            if (-not $help.Contains($flag)) { throw "Pinned llama-server help does not expose required runtime flag: $flag" }
+            if (-not $help.Contains($flag)) { throw "Pinned CPU llama-server help does not expose required runtime flag: $flag" }
           }
-          $probe = (& $exe --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 0 --ctx-size 8192 --batch-size 512 --ubatch-size 128 --image-max-tokens 1024 --threads 4 --host 127.0.0.1 --port 38911 --load-mode none --jinja --no-webui --no-mmproj-offload 2>&1 | Out-String)
+          $probe = (& $exe --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 0 --ctx-size 4096 --batch-size 128 --ubatch-size 64 --image-max-tokens 512 --threads 2 --threads-batch 2 --host 127.0.0.1 --port 38911 --load-mode none --jinja --no-webui 2>&1 | Out-String)
           if ($LASTEXITCODE -eq 0) { throw "llama-server unexpectedly started with nonexistent model files" }
           if ($probe -match "(?i)unknown argument|unrecognized option|invalid value|invalid integer|unknown option|missing value") {
-            throw "Mozg runtime arguments are not accepted by pinned llama-server: $probe"
+            throw "Pinned llama-server rejected the fixed low-load CPU arguments: $probe"
           }
-          Write-Host "Expected missing-model response from llama-server:"
-          Write-Host $probe
-          Write-Host "Pinned llama-server accepted all runtime options (expected missing-model error received)."
+          Write-Host "Pinned llama-server accepted the fixed low-load CPU arguments (expected missing-model error received)."
           $global:LASTEXITCODE = 0
 
       - name: Cache local model smoke fixtures
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/MozgModelSmoke
-          key: mozg-ggmlorg-qwen3vl2b-q8-ea6a110-whisper-base-0b364b56
+          key: mozg-qwen3vl2b-q4km-d38d39-whisper-base-0b364b56
 
       - name: Download and verify local model smoke fixtures
         shell: pwsh
@@ -136,14 +134,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
           $assets = @(
             @{
-              Name = "Qwen3-VL-2B-Instruct-Q8_0.gguf"
-              Url = "https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/ea6a11058182570be6436b9a2e4ee7f7b49f908d/Qwen3-VL-2B-Instruct-Q8_0.gguf?download=true"
-              Sha256 = "b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39"
+              Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+              Url = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/d38d39f5972e27cd58023f9b1e9f994b0c85ca47/Qwen3VL-2B-Instruct-Q4_K_M.gguf?download=true"
+              Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
             },
             @{
-              Name = "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"
-              Url = "https://huggingface.co/ggml-org/Qwen3-VL-2B-Instruct-GGUF/resolve/ea6a11058182570be6436b9a2e4ee7f7b49f908d/mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf?download=true"
-              Sha256 = "69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b"
+              Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+              Url = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/d38d39f5972e27cd58023f9b1e9f994b0c85ca47/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf?download=true"
+              Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
             },
             @{
               Name = "ggml-base.bin"
@@ -194,23 +192,15 @@ jobs:
       - name: Smoke test Qwen3-VL text and image understanding
         shell: pwsh
         run: |
-          $bundledRuntime = Join-Path $PWD "artifacts/native/LlamaRuntime"
-          $runtime = Join-Path $env:RUNNER_TEMP "MozgCpuRuntime"
-          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
-          Get-ChildItem $bundledRuntime -File -Recurse | ForEach-Object {
-            if ($_.Extension -ieq ".dll" -and $_.Name -match "(?i)vulkan") { return }
-            $relative = [IO.Path]::GetRelativePath($bundledRuntime, $_.FullName)
-            $destination = Join-Path $runtime $relative
-            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
-            Copy-Item $_.FullName $destination -Force
-          }
-          if (Get-ChildItem $runtime -Filter "*vulkan*.dll" -File -Recurse) {
-            throw "CPU smoke runtime unexpectedly contains a Vulkan backend DLL."
-          }
+          $runtime = Join-Path $PWD "artifacts/native/LlamaRuntime"
           $serverExe = Join-Path $runtime "llama-server.exe"
+          if (-not (Test-Path $serverExe)) { throw "Pinned CPU runtime is missing llama-server.exe." }
+          if (Get-ChildItem $runtime -Filter "*vulkan*.dll" -File -Recurse) {
+            throw "The fixed CPU-only runtime unexpectedly contains a Vulkan backend DLL."
+          }
           $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
-          $model = Join-Path $modelDir "Qwen3-VL-2B-Instruct-Q8_0.gguf"
-          $mmproj = Join-Path $modelDir "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"
+          $model = Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+          $mmproj = Join-Path $modelDir "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
           $port = 39127
           $baseUrl = "http://127.0.0.1:$port/"
           $server = $null
@@ -280,9 +270,9 @@ jobs:
             $textArguments = @(
               "--model", $model,
               "--host", "127.0.0.1", "--port", "$port",
-              "--alias", "mozg-local", "--ctx-size", "8192",
-              "--batch-size", "512", "--ubatch-size", "128",
-              "--threads", "4", "--n-gpu-layers", "0",
+              "--alias", "mozg-local", "--ctx-size", "4096",
+              "--batch-size", "128", "--ubatch-size", "64",
+              "--threads", "2", "--threads-batch", "2", "--n-gpu-layers", "0",
               "--load-mode", "none", "--jinja", "--no-webui"
             )
             $server = Start-MozgServer -Tag "text" -Arguments $textArguments
@@ -313,10 +303,10 @@ jobs:
             $visionArguments = @(
               "--model", $model, "--mmproj", $mmproj,
               "--host", "127.0.0.1", "--port", "$port",
-              "--alias", "mozg-local", "--ctx-size", "8192",
-              "--batch-size", "512", "--ubatch-size", "128",
-              "--image-max-tokens", "1024", "--threads", "4",
-              "--n-gpu-layers", "0", "--no-mmproj-offload",
+              "--alias", "mozg-local", "--ctx-size", "4096",
+              "--batch-size", "128", "--ubatch-size", "64",
+              "--image-max-tokens", "512", "--threads", "2", "--threads-batch", "2",
+              "--n-gpu-layers", "0",
               "--load-mode", "none", "--jinja", "--no-webui"
             )
             $server = Start-MozgServer -Tag "vision" -Arguments $visionArguments

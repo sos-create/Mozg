@@ -7,7 +7,7 @@ namespace Mozg.Platform;
 public sealed class MicrophoneCaptureService
 {
     private const uint WaveMapper = 0xFFFFFFFF;
-    private const uint WaveFormatPcm = 1;
+    private const ushort WaveFormatPcm = 1;
     private const uint WaveHeaderDone = 0x00000001;
 
     public async Task<string> RecordWavAsync(TimeSpan maximumDuration, CancellationToken cancellationToken = default)

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Diagnostics;
+using System.ComponentModel;
 using Mozg.Platform;
 
 namespace Mozg.Core;
@@ -40,7 +41,7 @@ public sealed class WhisperCliService
         startInfo.ArgumentList.Add("-l");
         startInfo.ArgumentList.Add("ru");
         startInfo.ArgumentList.Add("-t");
-        startInfo.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount - 1, 1, 8).ToString());
+        startInfo.ArgumentList.Add("2");
         startInfo.ArgumentList.Add("-otxt");
         startInfo.ArgumentList.Add("-of");
         startInfo.ArgumentList.Add(outputPrefix);
@@ -54,6 +55,10 @@ public sealed class WhisperCliService
             using var process = new Process { StartInfo = startInfo };
             if (!process.Start())
                 throw new InvalidOperationException("Не удалось запустить локальное распознавание речи.");
+
+            try { process.PriorityClass = ProcessPriorityClass.BelowNormal; }
+            catch (Win32Exception) { }
+            catch (InvalidOperationException) { }
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync();
             var stderrTask = process.StandardError.ReadToEndAsync();

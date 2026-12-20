@@ -13,8 +13,7 @@
             <StackPanel>
                 <TextBlock Text="MOZG" FontSize="26" FontWeight="Bold" Foreground="#FF76A8FF"/>
                 <TextBlock Text="Локальное управление компьютером" FontSize="12" Foreground="#FF9AA8BA"/>
-                <TextBlock x:Name="HardwareProfileText" Text="Проверяю оборудование…" FontSize="10"
-                           Foreground="#FF9AA8BA" TextWrapping="Wrap" MaxWidth="520" Margin="0,3,0,0"/>
+
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <CheckBox x:Name="CameraEnabledCheckBox" Content="Камера" IsChecked="False" Click="CameraToggle_Click" Margin="10,0" VerticalAlignment="Center"/>
