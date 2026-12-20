@@ -80,24 +80,24 @@ static void ReleaseDevices(IMFActivate** devices, UINT32 count) {
 }
 
 static HRESULT SaveRgb32AsPng(
-    const wchar_t* path,
-    UINT32 width,
-    UINT32 height,
-    UINT32 sourceStride,
-    BYTE* source,
-    DWORD sourceLength) {
+    const wchar_t* path, UINT32 width, UINT32 height, LONG sourceStride,
+    BYTE* source, DWORD sourceLength) {
 
     if (!path || !source || width == 0 || height == 0) return E_INVALIDARG;
 
     const UINT32 rowBytes = width * 4;
-    const UINT32 stride = sourceStride == 0 ? rowBytes : sourceStride;
-    if (stride < rowBytes || sourceLength < stride * height) return E_FAIL;
+    const UINT32 stride = sourceStride == 0
+        ? rowBytes
+        : static_cast<UINT32>(sourceStride < 0 ? -static_cast<int64_t>(sourceStride) : sourceStride);
+    if (stride < rowBytes || static_cast<uint64_t>(sourceLength) < static_cast<uint64_t>(stride) * height)
+        return E_FAIL;
 
     std::vector<BYTE> pixels(static_cast<size_t>(rowBytes) * height);
     for (UINT32 row = 0; row < height; ++row) {
+        const UINT32 sourceRow = sourceStride < 0 ? (height - 1 - row) : row;
         std::memcpy(
             pixels.data() + static_cast<size_t>(row) * rowBytes,
-            source + static_cast<size_t>(row) * stride,
+            source + static_cast<size_t>(sourceRow) * stride,
             rowBytes);
     }
 
@@ -107,10 +107,7 @@ static HRESULT SaveRgb32AsPng(
     IWICBitmapFrameEncode* frame = nullptr;
     IPropertyBag2* properties = nullptr;
 
-    HRESULT hr = CoCreateInstance(
-        CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-        IID_PPV_ARGS(&factory));
-
+    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
     if (SUCCEEDED(hr)) hr = factory->CreateStream(&stream);
     if (SUCCEEDED(hr)) hr = stream->InitializeFromFilename(path, GENERIC_WRITE);
     if (SUCCEEDED(hr)) hr = factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder);
@@ -121,14 +118,10 @@ static HRESULT SaveRgb32AsPng(
 
     WICPixelFormatGUID pixelFormat = GUID_WICPixelFormat32bppBGRA;
     if (SUCCEEDED(hr)) hr = frame->SetPixelFormat(&pixelFormat);
-    if (SUCCEEDED(hr) && pixelFormat != GUID_WICPixelFormat32bppBGRA) hr = WINCODEC_ERR_UNSUPPORTEDPIXELFORMAT;
-
+    if (SUCCEEDED(hr) && pixelFormat != GUID_WICPixelFormat32bppBGRA)
+        hr = WINCODEC_ERR_UNSUPPORTEDPIXELFORMAT;
     if (SUCCEEDED(hr)) {
-        hr = frame->WritePixels(
-            height,
-            rowBytes,
-            static_cast<UINT>(pixels.size()),
-            pixels.data());
+        hr = frame->WritePixels(height, rowBytes, static_cast<UINT>(pixels.size()), pixels.data());
     }
     if (SUCCEEDED(hr)) hr = frame->Commit();
     if (SUCCEEDED(hr)) hr = encoder->Commit();
@@ -141,9 +134,7 @@ static HRESULT SaveRgb32AsPng(
     return hr;
 }
 
-extern "C" __declspec(dllexport) int __stdcall MozgGetCameraCount(
-    wchar_t* error, int errorChars) {
-
+extern "C" __declspec(dllexport) int __stdcall MozgGetCameraCount(wchar_t* error, int errorChars) {
     SetError(error, errorChars, L"");
     MfScope scope;
     HRESULT hr = scope.Start();
@@ -166,7 +157,6 @@ extern "C" __declspec(dllexport) int __stdcall MozgGetCameraCount(
 
 extern "C" __declspec(dllexport) int __stdcall MozgGetCameraName(
     int index, wchar_t* output, int outputChars, wchar_t* error, int errorChars) {
-
     SetError(error, errorChars, L"");
     if (!output || outputChars <= 0 || index < 0) {
         SetError(error, errorChars, L"Invalid camera index or output buffer.");
@@ -197,8 +187,7 @@ extern "C" __declspec(dllexport) int __stdcall MozgGetCameraName(
 
     WCHAR* allocatedName = nullptr;
     UINT32 nameChars = 0;
-    hr = devices[index]->GetAllocatedString(
-        MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &allocatedName, &nameChars);
+    hr = devices[index]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &allocatedName, &nameChars);
     if (SUCCEEDED(hr) && allocatedName) {
         wcsncpy_s(output, static_cast<size_t>(outputChars), allocatedName, _TRUNCATE);
         CoTaskMemFree(allocatedName);
@@ -214,7 +203,6 @@ extern "C" __declspec(dllexport) int __stdcall MozgGetCameraName(
 
 extern "C" __declspec(dllexport) int __stdcall MozgCaptureCamera(
     int index, const wchar_t* outputPath, wchar_t* error, int errorChars) {
-
     SetError(error, errorChars, L"");
     if (index < 0 || !outputPath || outputPath[0] == L'\0') {
         SetError(error, errorChars, L"Invalid camera index or output path.");
@@ -263,13 +251,13 @@ extern "C" __declspec(dllexport) int __stdcall MozgCaptureCamera(
     UINT32 height = 0;
     if (SUCCEEDED(hr)) hr = MFGetAttributeSize(currentType, MF_MT_FRAME_SIZE, &width, &height);
 
-    DWORD strideValue = 0;
+    DWORD strideBits = 0;
+    LONG strideValue = static_cast<LONG>(width * 4);
     if (SUCCEEDED(hr)) {
-        HRESULT strideHr = currentType->GetUINT32(MF_MT_DEFAULT_STRIDE, &strideValue);
-        if (FAILED(strideHr)) strideValue = width * 4;
+        HRESULT strideHr = currentType->GetUINT32(MF_MT_DEFAULT_STRIDE, &strideBits);
+        if (SUCCEEDED(strideHr)) strideValue = static_cast<LONG>(strideBits);
     }
 
-    // Some cameras need a few frames after activation before returning a non-empty sample.
     for (int attempt = 0; SUCCEEDED(hr) && attempt < 30 && !sample; ++attempt) {
         DWORD streamIndex = 0;
         DWORD flags = 0;
@@ -289,13 +277,7 @@ extern "C" __declspec(dllexport) int __stdcall MozgCaptureCamera(
     DWORD currentLength = 0;
     if (SUCCEEDED(hr)) hr = buffer->Lock(&data, &maxLength, &currentLength);
     if (SUCCEEDED(hr)) {
-        hr = SaveRgb32AsPng(
-            outputPath,
-            width,
-            height,
-            strideValue,
-            data,
-            currentLength);
+        hr = SaveRgb32AsPng(outputPath, width, height, strideValue, data, currentLength);
         buffer->Unlock();
     }
 

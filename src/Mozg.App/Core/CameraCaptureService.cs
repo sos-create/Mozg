@@ -63,6 +63,15 @@ public sealed class CameraCaptureService
             if (result != 0) throw new InvalidOperationException(error.ToString());
             if (!File.Exists(path) || new FileInfo(path).Length < 1024)
                 throw new IOException("Камера не создала корректный кадр.");
+
+            foreach (var oldFrame in Directory.EnumerateFiles(directory, "camera-*.png")
+                         .Where(file => !string.Equals(file, path, StringComparison.OrdinalIgnoreCase)))
+            {
+                try { File.Delete(oldFrame); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+
             return path;
         }, cancellationToken).ConfigureAwait(false);
     }
