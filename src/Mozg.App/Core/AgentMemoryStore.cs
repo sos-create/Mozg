@@ -19,6 +19,15 @@ public sealed class AgentMemoryStore
         try
         {
             await File.AppendAllTextAsync(_historyPath, json + Environment.NewLine, cancellationToken);
+
+            var info = new FileInfo(_historyPath);
+            if (info.Length > 4 * 1024 * 1024)
+            {
+                var lines = await File.ReadAllLinesAsync(_historyPath, cancellationToken).ConfigureAwait(false);
+                var temporary = _historyPath + ".tmp";
+                await File.WriteAllLinesAsync(temporary, lines.TakeLast(5000), cancellationToken).ConfigureAwait(false);
+                File.Move(temporary, _historyPath, overwrite: true);
+            }
         }
         finally { _gate.Release(); }
     }

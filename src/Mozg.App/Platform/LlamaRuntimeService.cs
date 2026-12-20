@@ -209,6 +209,11 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         try
         {
             var path = Path.Combine(AppPaths.Logs, "llama-runtime.log");
+            if (File.Exists(path) && new FileInfo(path).Length > 2 * 1024 * 1024)
+            {
+                var lines = File.ReadAllLines(path);
+                File.WriteAllLines(path, lines.TakeLast(2000));
+            }
             File.AppendAllText(path, $"[{DateTimeOffset.Now:O}] {line}{Environment.NewLine}");
         }
         catch (IOException) { }
