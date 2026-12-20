@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Mozg.Core;
 using Mozg.Platform;
 
@@ -31,12 +32,14 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _modelInstallOperation;
     private bool _brainReady;
     private bool _closing;
+    private readonly DispatcherTimer _screenPreviewTimer = new() { Interval = TimeSpan.FromMilliseconds(40) };
 
     public MainWindow()
     {
         InitializeComponent();
 
         SetDownloadButtonLabel();
+        _screenPreviewTimer.Tick += (_, _) => UpdateLiveScreenPreview();
 
         _agent = new AgentCommandProcessor(_screenCapture, _windows, _uiAutomation, _memory);
         _whisper = new WhisperCliService(_modelDownloads);
@@ -49,6 +52,8 @@ public partial class MainWindow : Window
 
         Loaded += async (_, _) =>
         {
+            _screenCapture.StartContinuousCapture();
+            _screenPreviewTimer.Start();
             _settings = await _settingsStore.LoadAsync();
             CameraEnabledCheckBox.IsChecked = _settings.CameraEnabled;
             ListenContinuouslyCheckBox.IsChecked = false;
@@ -69,6 +74,9 @@ public partial class MainWindow : Window
         Closed += async (_, _) =>
         {
             _closing = true;
+            _screenPreviewTimer.Stop();
+            await _screenCapture.StopContinuousCaptureAsync();
+            _screenCapture.Dispose();
             _activeCommand?.Cancel();
             _voiceOperation?.Cancel();
             _modelInstallOperation?.Cancel();
@@ -488,6 +496,33 @@ public partial class MainWindow : Window
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshScreenAsync();
+
+    private void UpdateLiveScreenPreview()
+    {
+        try
+        {
+            using var frame = _screenCapture.GetLatestFrame();
+            if (frame is null) return;
+
+            using var stream = new MemoryStream();
+            frame.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            stream.Position = 0;
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            ScreenImage.Source = image;
+
+            var bounds = _screenCapture.GetVirtualScreenBounds();
+            ScreenMeta.Text = $"{bounds.Width} × {bounds.Height} · live 25 FPS";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException)
+        {
+            // Keep the last good preview while the desktop is temporarily unavailable.
+        }
+    }
 
     private async Task RefreshScreenAsync()
     {
