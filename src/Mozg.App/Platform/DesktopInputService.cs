@@ -72,9 +72,6 @@ public sealed class DesktopInputService
             throw new ArgumentException("Укажи комбинацию из 1–4 клавиш.");
 
         var keys = names.Select(ParseKey).ToArray();
-        if (keys.Any(key => key is Keys.LWin or Keys.RWin or Keys.Delete or Keys.Escape or Keys.Menu))
-            throw new ArgumentException("Эта клавиша запрещена в режиме удержания.");
-
         var down = keys.Select(key => KeyInput((ushort)key, keyUp: false)).ToArray();
         var up = keys.Reverse().Select(key => KeyInput((ushort)key, keyUp: true)).ToArray();
         Send(down);
