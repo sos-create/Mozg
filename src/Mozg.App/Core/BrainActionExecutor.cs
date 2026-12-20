@@ -10,14 +10,16 @@ public sealed class BrainActionExecutor
     private readonly WindowService _windows;
     private readonly UiAutomationService _uiAutomation;
     private readonly ScreenCaptureService _screenCapture;
+    private readonly WebResearchService _webResearch;
 
     public BrainActionExecutor(DesktopInputService input, WindowService windows, UiAutomationService uiAutomation,
-        ScreenCaptureService screenCapture)
+        ScreenCaptureService screenCapture, WebResearchService webResearch)
     {
         _input = input;
         _windows = windows;
         _uiAutomation = uiAutomation;
         _screenCapture = screenCapture;
+        _webResearch = webResearch;
     }
 
     public async Task<string> ExecuteAsync(BrainAction action, CancellationToken cancellationToken = default)
@@ -68,9 +70,11 @@ public sealed class BrainActionExecutor
 
             case "search_web":
                 if (string.IsNullOrWhiteSpace(action.Text)) return "Модель не указала поисковый запрос.";
-                var query = Uri.EscapeDataString(action.Text);
-                Process.Start(new ProcessStartInfo($"https://www.google.com/search?q={query}") { UseShellExecute = true });
-                return $"Открыл поиск: {action.Text}";
+                return await _webResearch.SearchAsync(action.Text, cancellationToken).ConfigureAwait(false);
+
+            case "read_url":
+                if (string.IsNullOrWhiteSpace(action.Url)) return "Модель не указала адрес страницы.";
+                return await _webResearch.ReadPageAsync(action.Url, cancellationToken).ConfigureAwait(false);
 
             case "wait":
                 var milliseconds = Math.Clamp(action.Milliseconds, 100, 8000);
