@@ -43,6 +43,11 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
                 await StartServerAsync(useGpuAuto: true, cancellationToken).ConfigureAwait(false);
                 WriteRuntimeLog("Local model server started with automatic Vulkan/GPU offload selection.");
             }
+            catch (OperationCanceledException)
+            {
+                StopProcess();
+                throw;
+            }
             catch (Exception gpuError) when (gpuError is InvalidOperationException or TimeoutException)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -180,6 +185,13 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         catch (System.ComponentModel.Win32Exception) { }
         finally
         {
+            try
+            {
+                if (_process is not null && !_process.HasExited)
+                    _process.WaitForExit(5000);
+            }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
             _process?.Dispose();
             _process = null;
         }
