@@ -52,6 +52,16 @@ public sealed class BrainActionExecutor
                 _input.PressKeyCombo(action.Combo);
                 return $"Нажата комбинация {action.Combo}.";
 
+            case "hold_keys":
+                if (string.IsNullOrWhiteSpace(action.Combo)) return "Модель не указала клавиши для удержания.";
+                if (!IsSafeGameKeyCombo(action.Combo)) return $"Комбинация «{action.Combo}» не разрешена для удержания.";
+                await _input.HoldKeyComboAsync(action.Combo, action.Milliseconds, cancellationToken).ConfigureAwait(false);
+                return $"Удерживал {action.Combo} {Math.Clamp(action.Milliseconds, 100, 1800)} мс.";
+
+            case "mouse_move":
+                _input.MoveMouseRelative(action.X, action.Y);
+                return $"Камера/указатель перемещены относительно на {Math.Clamp(action.X, -1000, 1000)},{Math.Clamp(action.Y, -1000, 1000)}.";
+
             case "scroll":
                 var direction = action.Direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? 1 : -1;
                 _input.Scroll(direction * Math.Clamp(action.Steps, 1, 10));
@@ -100,6 +110,17 @@ public sealed class BrainActionExecutor
                 return true;
         }
         return false;
+    }
+
+    private static bool IsSafeGameKeyCombo(string combo)
+    {
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "w", "a", "s", "d", "space", "пробел", "shift", "ctrl",
+            "q", "e", "r", "f", "c", "z", "x", "1", "2", "3", "4", "5", "6", "7", "8", "9"
+        };
+        var parts = combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Length is > 0 and <= 3 && parts.All(allowed.Contains);
     }
 
     private static bool IsBlockedShortcut(string combo)

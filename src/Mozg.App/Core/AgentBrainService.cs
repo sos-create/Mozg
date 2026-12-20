@@ -73,6 +73,8 @@ public sealed class AgentBrainService
     private static string DescribeAction(BrainAction action) => action.Type.ToLowerInvariant() switch
     {
         "click" or "double_click" => $"нажимаю мышью {action.X},{action.Y}",
+        "hold_keys" => $"удерживаю {action.Combo} {action.Milliseconds} мс",
+        "mouse_move" => $"двигаю мышь относительно на {action.X},{action.Y}",
         "type" => $"печатаю текст ({action.Text.Length} символов)",
         "key" => $"нажимаю {action.Combo}",
         "scroll" => $"прокручиваю {action.Direction}",
