@@ -56,6 +56,56 @@ public sealed class UiAutomationService
     }
 
 
+
+    // Desktop shortcut names are exposed by Explorer's desktop ListView. Keep this
+    // separate from the general UI tree so ordinary windows cannot crowd them out.
+    public IReadOnlyList<UiElementInfo> GetDesktopIcons(int maximum = 80)
+    {
+        var icons = new List<UiElementInfo>();
+        try
+        {
+            var topLevel = AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition);
+            foreach (AutomationElement window in topLevel)
+            {
+                if (icons.Count >= maximum) break;
+                string className;
+                try { className = window.Current.ClassName ?? ""; }
+                catch (ElementNotAvailableException) { continue; }
+
+                if (!className.Equals("Progman", StringComparison.OrdinalIgnoreCase) &&
+                    !className.Equals("WorkerW", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var listItems = window.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+                foreach (AutomationElement item in listItems)
+                {
+                    if (icons.Count >= maximum) break;
+                    try
+                    {
+                        var info = item.Current;
+                        var bounds = info.BoundingRectangle;
+                        if (info.IsOffscreen || string.IsNullOrWhiteSpace(info.Name) ||
+                            bounds.IsEmpty || bounds.Width < 8 || bounds.Height < 8)
+                            continue;
+
+                        icons.Add(new UiElementInfo(
+                            info.Name, "DesktopIcon", info.AutomationId ?? "",
+                            bounds.X, bounds.Y, bounds.Width, bounds.Height));
+                    }
+                    catch (ElementNotAvailableException) { }
+                    catch (InvalidOperationException) { }
+                }
+            }
+        }
+        catch (ElementNotAvailableException) { }
+        catch (InvalidOperationException) { }
+        catch (UnauthorizedAccessException) { }
+
+        return icons;
+    }
+
     private static string? FindSensitiveContext(AutomationElement element)
     {
         string[] sensitiveWords =
