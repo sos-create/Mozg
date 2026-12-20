@@ -33,7 +33,8 @@ public partial class MainWindow : Window
         _whisper = new WhisperCliService(_modelDownloads);
         _runtime = new LlamaRuntimeService(_modelDownloads);
         var brainClient = new LocalBrainClient(_runtime);
-        var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation, _screenCapture);
+        var webResearch = new WebResearchService();
+        var actionExecutor = new BrainActionExecutor(new DesktopInputService(), _windows, _uiAutomation, _screenCapture, webResearch);
         _brainAgent = new AgentBrainService(brainClient, _screenCapture, _uiAutomation, actionExecutor, _memory);
 
         Loaded += async (_, _) =>
