@@ -2,6 +2,8 @@ using System.IO;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Mozg.Core;
 
 namespace Mozg.Platform;
@@ -13,6 +15,7 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
     private Process? _process;
     private int _port;
     private readonly HttpClient _healthClient = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly HttpClient _inferenceProbeClient = new() { Timeout = TimeSpan.FromSeconds(180) };
 
     public LlamaRuntimeService(ModelDownloadService models) => _models = models;
 
@@ -27,7 +30,22 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         try
         {
             if (IsProcessRunning && await IsHealthyAsync(cancellationToken).ConfigureAwait(false))
-                return;
+            {
+                try
+                {
+                    await ValidateInferenceAsync(cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    WriteRuntimeLog($"Existing model server passed health check but failed inference validation: {ex.Message}");
+                    StopProcess();
+                }
+            }
 
             if (!_models.AreModelsInstalled)
                 throw new InvalidOperationException("Сначала скачай локальные модели Mozg.");
@@ -41,7 +59,8 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
             try
             {
                 await StartServerAsync(useGpuAuto: true, cancellationToken).ConfigureAwait(false);
-                WriteRuntimeLog("Local model server started with Vulkan and up to 99 GPU layers.");
+                await ValidateInferenceAsync(cancellationToken).ConfigureAwait(false);
+                WriteRuntimeLog("Local model server passed inference validation with Vulkan and up to 99 GPU layers.");
             }
             catch (OperationCanceledException)
             {
@@ -53,18 +72,20 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 StopProcess();
 
-                WriteRuntimeLog($"GPU/Vulkan startup failed; retrying with CPU-only mode. Reason: {gpuError.GetType().Name}: {gpuError.Message}");
+                WriteRuntimeLog($"GPU/Vulkan startup or inference failed; retrying with CPU-only mode. Reason: {gpuError.GetType().Name}: {gpuError.Message}");
                 try
                 {
                     await StartServerAsync(useGpuAuto: false, cancellationToken).ConfigureAwait(false);
+                    await ValidateInferenceAsync(cancellationToken).ConfigureAwait(false);
                     UsingCpuFallback = true;
-                    WriteRuntimeLog("Local model server started in CPU fallback mode.");
+                    WriteRuntimeLog("Local model server passed inference validation in CPU fallback mode.");
                 }
                 catch (Exception cpuError)
                 {
                     StopProcess();
+                    if (cpuError is OperationCanceledException) throw;
                     throw new AggregateException(
-                        "Не удалось запустить локальную модель ни через GPU/Vulkan, ни в CPU-режиме. Проверь Logs/llama-runtime.log и драйвер видеокарты.",
+                        "Не удалось запустить и проверить локальную модель ни через GPU/Vulkan, ни в CPU-режиме. Проверь Logs/llama-runtime.log и драйвер видеокарты.",
                         gpuError,
                         cpuError);
                 }
@@ -112,6 +133,8 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         startInfo.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount - 1, 2, 8).ToString());
         startInfo.ArgumentList.Add("--n-gpu-layers");
         startInfo.ArgumentList.Add(useGpuAuto ? "99" : "0");
+        if (!useGpuAuto)
+            startInfo.ArgumentList.Add("--no-mmproj-offload");
         startInfo.ArgumentList.Add("--jinja");
         startInfo.ArgumentList.Add("--no-webui");
 
@@ -149,6 +172,44 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
         throw new TimeoutException("Локальная модель не успела загрузиться за 5 минут.");
     }
 
+    private async Task ValidateInferenceAsync(CancellationToken cancellationToken)
+    {
+        var request = new
+        {
+            model = "mozg-local",
+            temperature = 0,
+            max_tokens = 12,
+            stream = false,
+            messages = new[]
+            {
+                new { role = "user", content = "Reply with one short Russian word confirming that you are ready." }
+            }
+        };
+
+        using var response = await _inferenceProbeClient.PostAsJsonAsync(
+            new Uri(ApiBaseUri, "v1/chat/completions"),
+            request,
+            cancellationToken).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(
+                $"Локальная модель не прошла тестовую генерацию (HTTP {(int)response.StatusCode}): {Trim(body, 1000)}");
+
+        using var document = JsonDocument.Parse(body);
+        var text = document.RootElement
+            .GetProperty("choices")[0]
+            .GetProperty("message")
+            .GetProperty("content")
+            .GetString();
+        if (string.IsNullOrWhiteSpace(text))
+            throw new InvalidDataException("Локальная модель вернула пустой результат в тестовой генерации.");
+
+        WriteRuntimeLog($"Inference validation passed. Model response: {Trim(text, 120)}");
+    }
+
+    private static string Trim(string value, int maximumLength) =>
+        value.Length <= maximumLength ? value : value[..maximumLength] + "…";
+
     public async Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default)
     {
         if (_port <= 0) return false;
@@ -171,6 +232,7 @@ public sealed class LlamaRuntimeService : IAsyncDisposable
             _startGate.Release();
             _startGate.Dispose();
             _healthClient.Dispose();
+            _inferenceProbeClient.Dispose();
         }
     }
 
