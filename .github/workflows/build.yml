@@ -547,8 +547,13 @@ jobs:
           $installRoot = Join-Path $testRoot "External/Mozg"
           try {
             New-Item -ItemType Directory -Force -Path (Split-Path $installRoot) | Out-Null
-            & $setupExe --self-test $coreZip $models $installRoot
-            if ($LASTEXITCODE -ne 0) { throw "Mozg Setup first-install self-test failed with exit code $LASTEXITCODE" }
+            $selfTestArguments = '--self-test "{0}" "{1}" "{2}"' -f $coreZip, $models, $installRoot
+            $selfTest = Start-Process -FilePath $setupExe -ArgumentList $selfTestArguments -PassThru -Wait -WindowStyle Hidden
+            if ($selfTest.ExitCode -ne 0) {
+              $diagnostic = Join-Path (Split-Path $installRoot -Parent) ".Mozg.Setup.selftest.log"
+              if (Test-Path $diagnostic) { Get-Content $diagnostic -Raw | Write-Host }
+              throw "Mozg Setup first-install self-test failed with exit code $($selfTest.ExitCode)"
+            }
 
             foreach ($required in @(
               (Join-Path $installRoot "Mozg.exe"),
@@ -573,8 +578,12 @@ jobs:
             Set-Content -Path (Join-Path $modelDirectory "Qwen3-VL-2B-Instruct-Q8_0.gguf") -Value "obsolete model"
             Set-Content -Path (Join-Path $modelDirectory "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf") -Value "obsolete projector"
 
-            & $setupExe --self-test $coreZip $models $installRoot
-            if ($LASTEXITCODE -ne 0) { throw "Mozg Setup upgrade self-test failed with exit code $LASTEXITCODE" }
+            $selfTest = Start-Process -FilePath $setupExe -ArgumentList $selfTestArguments -PassThru -Wait -WindowStyle Hidden
+            if ($selfTest.ExitCode -ne 0) {
+              $diagnostic = Join-Path (Split-Path $installRoot -Parent) ".Mozg.Setup.selftest.log"
+              if (Test-Path $diagnostic) { Get-Content $diagnostic -Raw | Write-Host }
+              throw "Mozg Setup upgrade self-test failed with exit code $($selfTest.ExitCode)"
+            }
 
             foreach ($preserved in @(
               (Join-Path $memoryDirectory "setup-memory-sentinel.jsonl"),
