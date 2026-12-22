@@ -2,33 +2,750 @@ name: Build Mozg
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/continuous-screen-vision-25fps-v6 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish the single-file setup EXE and its automatically downloaded payload"
+        required: true
+        default: false
+        type: boolean
+      release_tag:
+        description: "Release tag to create or update"
+        required: true
+        default: "mozg-offline-v0.1.0"
+        type: string
+
+concurrency:
+  group: moz-build-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 120
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout Mozg
+        uses: actions/checkout@v7
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - name: Build
+      - name: Checkout Whisper speech engine
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git external/whisper.cpp
+          git -C external/whisper.cpp rev-parse HEAD
+
+      - name: Configure Whisper speech engine
+        shell: pwsh
+        run: cmake -S external/whisper.cpp -B external/whisper.cpp/build -A x64 -DWHISPER_BUILD_IS_DEV=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF -DWHISPER_CURL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+      - name: Build whisper-cli
+        shell: pwsh
+        run: |
+          cmake --build external/whisper.cpp/build --config Release --target whisper-cli --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw "whisper-cli build failed" }
+          $exe = Get-ChildItem external/whisper.cpp/build -Filter "whisper-cli.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "whisper-cli.exe not found after build" }
+          $whisperHelp = (& $exe.FullName --help 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "whisper-cli smoke test failed" }
+          $requiredWhisperFlags = @("-m", "-f", "-l", "-t", "-otxt", "-of", "-np", "-nt", "-sns", "-nf")
+          foreach ($flag in $requiredWhisperFlags) {
+            if (-not $whisperHelp.Contains($flag)) { throw "whisper-cli does not expose required runtime flag: $flag" }
+          }
+          Write-Host "whisper-cli accepted the command-line options used by Mozg."
+
+      - name: Stage native speech engine
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem external/whisper.cpp/build -Filter "whisper-cli.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "whisper-cli.exe missing from build output" }
+          $target = Join-Path $PWD "artifacts/native/SpeechRuntime"
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item $exe.FullName (Join-Path $target "whisper-cli.exe") -Force
+          Get-ChildItem (Join-Path $PWD "external/whisper.cpp/build") -Filter "*.dll" -File -Recurse |
+            Copy-Item -Destination $target -Force
+          Write-Host "Speech runtime files:"
+          Get-ChildItem $target | Select-Object Name, Length
+
+      - name: Download and stage pinned llama.cpp CPU runtime
+        shell: pwsh
+        run: |
+          $version = "b13504"
+          $commit = "53e4a1aa6f88a40e9046d23f43b28e9d6c32b8ee"
+          $url = "https://github.com/ggml-org/llama.cpp/releases/download/$version/llama-b13504-bin-win-cpu-x64.zip"
+          $expectedSha256 = "f8647c89d4667cfcde779ac2b748cf200972604cb6e3ecda672c04af958f2226"
+          $archive = Join-Path $env:RUNNER_TEMP "llama-$version-win-cpu-x64.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "llama-$version-win-cpu"
+          $target = Join-Path $PWD "artifacts/native/LlamaRuntime"
+
+          Invoke-WebRequest -Uri $url -OutFile $archive -Headers @{ "User-Agent" = "Mozg-CI/1.0" }
+          $actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "llama.cpp $version CPU archive SHA-256 mismatch: expected $expectedSha256, received $actualSha256"
+          }
+
+          if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
+          if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $extract, $target | Out-Null
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+
+          $server = Get-ChildItem $extract -Filter "llama-server.exe" -File -Recurse | Select-Object -First 1
+          if (-not $server) { throw "llama-server.exe was not found inside the official $version CPU archive." }
+          Copy-Item (Join-Path $server.Directory.FullName "*") $target -Recurse -Force
+
+          $stagedServer = Join-Path $target "llama-server.exe"
+          if (-not (Test-Path $stagedServer)) { throw "Could not stage llama-server.exe at the runtime root." }
+          $vulkanBackend = Get-ChildItem $target -Filter "*vulkan*.dll" -File -Recurse
+          if ($vulkanBackend) { throw "CPU runtime must not contain Vulkan backend DLLs." }
+
+          & $stagedServer --version
+          if ($LASTEXITCODE -ne 0) { throw "Official llama-server.exe failed its version smoke test." }
+
+          Write-Host "Pinned llama.cpp version: $version ($commit)"
+          Write-Host "Verified archive SHA-256: $actualSha256"
+          Write-Host "Runtime is CPU-only; no Vulkan backend is packaged."
+          Get-ChildItem $target -Recurse | Select-Object FullName, Length
+
+      - name: Validate llama-server runtime arguments
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "artifacts/native/LlamaRuntime/llama-server.exe"
+          if (-not (Test-Path $exe)) { throw "llama-server.exe not found in the pinned CPU runtime." }
+          $help = (& $exe --help 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "llama-server --help failed" }
+          $required = @("--model", "--mmproj", "--alias", "--n-gpu-layers", "--ctx-size", "--batch-size", "--ubatch-size", "--image-max-tokens", "--threads", "--threads-batch", "--host", "--port", "--load-mode", "--jinja", "--no-webui", "--lora")
+          foreach ($flag in $required) {
+            if (-not $help.Contains($flag)) { throw "Pinned CPU llama-server help does not expose required runtime flag: $flag" }
+          }
+          $probe = (& $exe --model (Join-Path $env:RUNNER_TEMP "missing-mozg-model.gguf") --mmproj (Join-Path $env:RUNNER_TEMP "missing-mozg-mmproj.gguf") --alias mozg-smoke --n-gpu-layers 0 --ctx-size 4096 --batch-size 128 --ubatch-size 64 --image-max-tokens 512 --threads 2 --threads-batch 2 --host 127.0.0.1 --port 38911 --load-mode none --jinja --no-webui 2>&1 | Out-String)
+          if ($LASTEXITCODE -eq 0) { throw "llama-server unexpectedly started with nonexistent model files" }
+          if ($probe -match "(?i)unknown argument|unrecognized option|invalid value|invalid integer|unknown option|missing value") {
+            throw "Pinned llama-server rejected the fixed low-load CPU arguments: $probe"
+          }
+          Write-Host "Pinned llama-server accepted the fixed low-load CPU arguments (expected missing-model error received)."
+          $global:LASTEXITCODE = 0
+
+      - name: Cache local model smoke fixtures
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/MozgModelSmoke
+          key: mozg-qwen3vl2b-q4km-d38d39-whisper-base-0b364b56
+
+      - name: Download and verify local model smoke fixtures
+        shell: pwsh
+        run: |
+          $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
+          New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+          $assets = @(
+            @{
+              Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+              Url = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/d38d39f5972e27cd58023f9b1e9f994b0c85ca47/Qwen3VL-2B-Instruct-Q4_K_M.gguf?download=true"
+              Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+            },
+            @{
+              Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+              Url = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/d38d39f5972e27cd58023f9b1e9f994b0c85ca47/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf?download=true"
+              Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
+            },
+            @{
+              Name = "ggml-base.bin"
+              Url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin?download=true"
+              Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+            }
+          )
+          foreach ($asset in $assets) {
+            $destination = Join-Path $modelDir $asset.Name
+            $valid = $false
+            if (Test-Path $destination) {
+              $existingHash = (Get-FileHash -Path $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+              $valid = $existingHash -eq $asset.Sha256
+              if (-not $valid) { Remove-Item $destination -Force }
+            }
+            if (-not $valid) {
+              Write-Host "Downloading $($asset.Name)…"
+              Invoke-WebRequest -Uri $asset.Url -OutFile $destination -Headers @{ "User-Agent" = "Mozg-CI/1.0" }
+              $actualHash = (Get-FileHash -Path $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($actualHash -ne $asset.Sha256) {
+                throw "SHA-256 mismatch for $($asset.Name): expected $($asset.Sha256), received $actualHash"
+              }
+            }
+            Write-Host "Verified $($asset.Name): $((Get-Item $destination).Length) bytes"
+          }
+
+      - name: Stage offline installer model bundle
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
+          $target = Join-Path $PWD "artifacts/native/Models"
+          if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+
+          $assets = @(
+            @{
+              Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+              Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+            },
+            @{
+              Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+              Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
+            },
+            @{
+              Name = "ggml-base.bin"
+              Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+            }
+          )
+          foreach ($asset in $assets) {
+            $sourcePath = Join-Path $source $asset.Name
+            if (-not (Test-Path $sourcePath)) { throw "Verified model fixture is missing: $sourcePath" }
+            $hash = (Get-FileHash -Path $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -ne $asset.Sha256) { throw "Refusing to bundle unverified model $($asset.Name): $hash" }
+            Copy-Item $sourcePath (Join-Path $target $asset.Name) -Force
+          }
+
+          $bundleBytes = [long](Get-ChildItem $target -File | Measure-Object -Property Length -Sum).Sum
+          Write-Host "Offline model bundle staged: $bundleBytes bytes"
+          Get-ChildItem $target -File | Select-Object Name, Length
+
+      - name: Smoke test local Whisper model
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $PWD "artifacts/native/SpeechRuntime"
+          $whisperExe = Join-Path $runtime "whisper-cli.exe"
+          $model = Join-Path $env:RUNNER_TEMP "MozgModelSmoke/ggml-base.bin"
+          $sample = Join-Path $PWD "external/whisper.cpp/samples/jfk.wav"
+          $outputPrefix = Join-Path $env:RUNNER_TEMP "mozg-whisper-smoke"
+          if (-not (Test-Path $sample)) { throw "Whisper test audio sample was not found." }
+          Push-Location $runtime
+          try {
+            $whisperOutput = (& $whisperExe -m $model -f $sample -l en -t 4 -otxt -of $outputPrefix -np -nt -sns -nf 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 0) { throw "Whisper transcription failed: $whisperOutput" }
+          }
+          finally { Pop-Location }
+          $transcriptPath = $outputPrefix + ".txt"
+          if (-not (Test-Path $transcriptPath)) { throw "Whisper did not create its text output." }
+          $transcript = (Get-Content $transcriptPath -Raw).Trim()
+          if ([string]::IsNullOrWhiteSpace($transcript)) { throw "Whisper returned an empty transcript." }
+          Write-Host "Whisper model smoke test passed. Transcript: $transcript"
+
+      - name: Smoke test Qwen3-VL text and image understanding
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $PWD "artifacts/native/LlamaRuntime"
+          $serverExe = Join-Path $runtime "llama-server.exe"
+          if (-not (Test-Path $serverExe)) { throw "Pinned CPU runtime is missing llama-server.exe." }
+          if (Get-ChildItem $runtime -Filter "*vulkan*.dll" -File -Recurse) {
+            throw "The fixed CPU-only runtime unexpectedly contains a Vulkan backend DLL."
+          }
+          $modelDir = Join-Path $env:RUNNER_TEMP "MozgModelSmoke"
+          $model = Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+          $mmproj = Join-Path $modelDir "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+          $port = 39127
+          $baseUrl = "http://127.0.0.1:$port/"
+          $server = $null
+          Add-Type -AssemblyName System.Drawing
+
+          function Get-MozgLogTail([string]$Path) {
+            if (-not (Test-Path $Path)) { return "(log file not created: $Path)" }
+            return (Get-Content -Path $Path -Tail 100 -ErrorAction SilentlyContinue | Out-String)
+          }
+
+          function Start-MozgServer([string]$Tag, [string[]]$Arguments) {
+            $stdout = Join-Path $env:RUNNER_TEMP "mozg-llama-$Tag.stdout.log"
+            $stderr = Join-Path $env:RUNNER_TEMP "mozg-llama-$Tag.stderr.log"
+            $process = Start-Process -FilePath $serverExe -ArgumentList $Arguments -WorkingDirectory $runtime -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+            $healthy = $false
+            for ($attempt = 0; $attempt -lt 300; $attempt++) {
+              if ($process.HasExited) {
+                $details = Get-MozgLogTail $stderr
+                Write-Host "llama-server $Tag stderr (last 100 lines):"
+                Write-Host $details
+                throw "llama-server $Tag exited during startup (code $($process.ExitCode))."
+              }
+              try {
+                $health = Invoke-WebRequest -UseBasicParsing -Uri ($baseUrl + "health") -TimeoutSec 3
+                if ($health.StatusCode -eq 200) { $healthy = $true; break }
+              }
+              catch { Start-Sleep -Seconds 2 }
+            }
+
+            if (-not $healthy) {
+              $details = Get-MozgLogTail $stderr
+              Write-Host "llama-server $Tag stderr (last 100 lines):"
+              Write-Host $details
+              throw "llama-server $Tag did not become healthy within 10 minutes."
+            }
+
+            return $process
+          }
+
+          function Stop-MozgServer($Process) {
+            if ($Process -and -not $Process.HasExited) {
+              Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+              $Process.WaitForExit()
+            }
+          }
+
+          function New-SmokeImage([string]$Path, [string]$Text) {
+            $bitmap = [System.Drawing.Bitmap]::new(720, 220)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $font = [System.Drawing.Font]::new("Arial", 64, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+            try {
+              $graphics.Clear([System.Drawing.Color]::White)
+              $graphics.DrawString($Text, $font, [System.Drawing.Brushes]::Black, 24, 66)
+              $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+            }
+            finally {
+              $font.Dispose()
+              $graphics.Dispose()
+              $bitmap.Dispose()
+            }
+          }
+
+          try {
+            # Isolate the language model from the vision projector. If this succeeds,
+            # the main GGUF and text-generation path are healthy before testing mmproj.
+            $textArguments = @(
+              "--model", $model,
+              "--host", "127.0.0.1", "--port", "$port",
+              "--alias", "mozg-local", "--ctx-size", "4096",
+              "--batch-size", "128", "--ubatch-size", "64",
+              "--threads", "2", "--threads-batch", "2", "--n-gpu-layers", "0",
+              "--load-mode", "none", "--jinja", "--no-webui"
+            )
+            $server = Start-MozgServer -Tag "text" -Arguments $textArguments
+
+            $textBody = @{
+              model = "mozg-local"
+              temperature = 0
+              max_tokens = 20
+              stream = $false
+              messages = @(
+                @{ role = "user"; content = "Ответь одним словом: готов." }
+              )
+            } | ConvertTo-Json -Depth 8
+            $textResponse = Invoke-RestMethod -Method Post -Uri ($baseUrl + "v1/chat/completions") -ContentType "application/json" -Body $textBody -TimeoutSec 180
+            $textAnswer = [string]$textResponse.choices[0].message.content
+            if ([string]::IsNullOrWhiteSpace($textAnswer)) { throw "Qwen3-VL text-only inference returned an empty answer." }
+            Write-Host "Qwen3-VL text-only inference passed: $textAnswer"
+
+            Stop-MozgServer $server
+            $server = $null
+
+            # Then test the full multimodal path with the separately downloaded mmproj.
+            $screenImage = Join-Path $env:RUNNER_TEMP "mozg-vlm-screen.png"
+            $cameraImage = Join-Path $env:RUNNER_TEMP "mozg-vlm-camera.png"
+            New-SmokeImage $screenImage "MOZG TEST 123"
+            New-SmokeImage $cameraImage "CAMERA FRAME 456"
+
+            $visionArguments = @(
+              "--model", $model, "--mmproj", $mmproj,
+              "--host", "127.0.0.1", "--port", "$port",
+              "--alias", "mozg-local", "--ctx-size", "4096",
+              "--batch-size", "128", "--ubatch-size", "64",
+              "--image-max-tokens", "512", "--threads", "2", "--threads-batch", "2",
+              "--n-gpu-layers", "0",
+              "--load-mode", "none", "--jinja", "--no-webui"
+            )
+            $server = Start-MozgServer -Tag "vision" -Arguments $visionArguments
+
+            $screenBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($screenImage))
+            $cameraBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($cameraImage))
+            $visionBody = @{
+              model = "mozg-local"
+              temperature = 0
+              max_tokens = 120
+              stream = $false
+              messages = @(
+                @{
+                  role = "system"
+                  content = "Read the large text in both images. Return one line with SCREEN=<text> and one line with CAMERA=<text>. Do not add any other text."
+                },
+                @{
+                  role = "user"
+                  content = @(
+                    @{ type = "text"; text = "The first image is a screenshot. The second image is a camera frame. Read both exactly." },
+                    @{ type = "image_url"; image_url = @{ url = "data:image/png;base64,$screenBase64" } },
+                    @{ type = "image_url"; image_url = @{ url = "data:image/png;base64,$cameraBase64" } }
+                  )
+                }
+              )
+            } | ConvertTo-Json -Depth 12
+            $visionResponse = Invoke-RestMethod -Method Post -Uri ($baseUrl + "v1/chat/completions") -ContentType "application/json" -Body $visionBody -TimeoutSec 300
+            $visionAnswer = [string]$visionResponse.choices[0].message.content
+            if ([string]::IsNullOrWhiteSpace($visionAnswer)) { throw "Qwen3-VL image inference returned an empty answer." }
+            if ($visionAnswer -notmatch "(?i)MOZG.*123|123.*MOZG") {
+              throw "Qwen3-VL did not read the screen image correctly. Response: $visionAnswer"
+            }
+            if ($visionAnswer -notmatch "(?i)CAMERA.*456|456.*CAMERA") {
+              throw "Qwen3-VL did not read the camera image correctly. Response: $visionAnswer"
+            }
+            Write-Host "Qwen3-VL two-image inference passed: $visionAnswer"
+          }
+          finally {
+            Stop-MozgServer $server
+          }
+
+      - name: Upload Qwen smoke logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Mozg-Qwen-smoke-logs
+          path: ${{ runner.temp }}/mozg-llama-*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Configure native camera module
+        shell: pwsh
+        run: cmake -S native/MozgCamera -B native/MozgCamera/build -A x64
+
+      - name: Build native camera module and smoke test
+        shell: pwsh
+        run: |
+          cmake --build native/MozgCamera/build --config Release --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw "MozgCamera native build failed" }
+          $cameraDll = Get-ChildItem native/MozgCamera/build -Filter "MozgCamera.dll" -File -Recurse | Select-Object -First 1
+          $smokeExe = Get-ChildItem native/MozgCamera/build -Filter "MozgCameraSmokeTest.exe" -File -Recurse | Select-Object -First 1
+          if (-not $cameraDll) { throw "MozgCamera.dll not found after build" }
+          if (-not $smokeExe) { throw "MozgCameraSmokeTest.exe not found after build" }
+          $cameraOutput = Join-Path $PWD "artifacts/native/CameraRuntime"
+          New-Item -ItemType Directory -Force -Path $cameraOutput | Out-Null
+          Copy-Item $cameraDll.FullName $cameraOutput -Force
+          $nativeDir = $cameraDll.Directory.FullName
+          Get-ChildItem $nativeDir -Filter "*.dll" -File | Copy-Item -Destination $cameraOutput -Force
+          Copy-Item $smokeExe.FullName (Join-Path $cameraOutput "MozgCameraSmokeTest.exe") -Force
+          Push-Location $cameraOutput
+          try {
+            & .\MozgCameraSmokeTest.exe
+            if ($LASTEXITCODE -ne 0) { throw "MozgCamera DLL smoke test failed" }
+          }
+          finally { Pop-Location }
+
+      - name: Build Mozg
         run: dotnet build src/Mozg.App/Mozg.App.csproj -c Release
-      - name: Publish self-contained Windows x64
+      - name: Publish self-contained Windows x64 core and model assets
         shell: pwsh
         run: ./scripts/publish.ps1 -Runtime win-x64
-      - name: Upload portable build
-        uses: actions/upload-artifact@v4
+      - name: Publish single-file Mozg Setup EXE
+        shell: pwsh
+        run: |
+          $output = Join-Path $PWD "artifacts/setup"
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          dotnet publish src/Mozg.Setup/Mozg.Setup.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o $output
+          if ($LASTEXITCODE -ne 0) { throw "Mozg Setup publish failed with exit code $LASTEXITCODE" }
+          $setupExe = Join-Path $output "Mozg-Setup.exe"
+          if (-not (Test-Path $setupExe)) { throw "Self-contained Mozg-Setup.exe was not created." }
+          Copy-Item $setupExe (Join-Path $PWD "artifacts/Mozg-Setup.exe") -Force
+          $size = (Get-Item (Join-Path $PWD "artifacts/Mozg-Setup.exe")).Length
+          if ($size -gt 500000000) { throw "Setup EXE unexpectedly exceeds 500 MB: $size bytes" }
+          Write-Host "Single-file setup EXE ready: $size bytes"
+      - name: Smoke test external-drive installer and full uninstall
+        shell: pwsh
+        run: |
+          $publish = Join-Path $PWD "artifacts/publish"
+          $installScript = Join-Path $publish "Install-Mozg.ps1"
+          $uninstallScript = Join-Path $publish "Uninstall-Mozg.ps1"
+          foreach ($script in @($installScript, $uninstallScript, (Join-Path $PWD "scripts/publish.ps1"), (Join-Path $PWD "scripts/stage-models.ps1"))) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw "PowerShell syntax error in $script : $($errors[0].Message)" }
+          }
+
+          $testRoot = Join-Path $env:RUNNER_TEMP "MozgInstallSmoke"
+          try {
+            $externalRoot = Join-Path $testRoot "External/Mozg"
+            & $installScript -Source $publish -DestinationRoot $externalRoot -NoAutoStart
+            $installedExe = Join-Path $externalRoot "Mozg.exe"
+            $dataRoot = Join-Path $externalRoot "Data"
+            $modelDir = Join-Path $dataRoot "Models"
+            foreach ($required in @(
+              $installedExe,
+              (Join-Path $externalRoot ".mozg-portable"),
+              (Join-Path $externalRoot "Start-Mozg.cmd"),
+              (Join-Path $externalRoot "Remove-Mozg.cmd"),
+              (Join-Path $externalRoot "Uninstall-Mozg.ps1"),
+              (Join-Path $modelDir "Qwen3VL-2B-Instruct-Q4_K_M.gguf"),
+              (Join-Path $modelDir "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"),
+              (Join-Path $modelDir "ggml-base.bin"),
+              (Join-Path $dataRoot "Adapters/README.txt")
+            )) {
+              if (-not (Test-Path $required)) { throw "External-drive offline installation is missing: $required" }
+            }
+
+            $installedModels = @(
+              @{ Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"; Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae" },
+              @{ Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"; Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82" },
+              @{ Name = "ggml-base.bin"; Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe" }
+            )
+            foreach ($model in $installedModels) {
+              $path = Join-Path $modelDir $model.Name
+              $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($hash -ne $model.Sha256) { throw "Installed offline model checksum mismatch: $($model.Name)" }
+            }
+
+            # Simulate an existing user installation before upgrading: the update must
+            # preserve memory and user adapters while removing obsolete bundled weights.
+            $memoryDirectory = Join-Path $dataRoot "Memory"
+            $adapterDirectory = Join-Path $dataRoot "Adapters"
+            New-Item -ItemType Directory -Force -Path $memoryDirectory, $adapterDirectory | Out-Null
+            Set-Content -Path (Join-Path $memoryDirectory "user-memory-sentinel.jsonl") -Value '{"kind":"user","content":"keep memory"}'
+            Set-Content -Path (Join-Path $adapterDirectory "my-custom-adapter.gguf") -Value "user adapter"
+            Set-Content -Path (Join-Path $modelDir "Qwen3-VL-2B-Instruct-Q8_0.gguf") -Value "obsolete model"
+            Set-Content -Path (Join-Path $modelDir "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf") -Value "obsolete projector"
+
+            & $installScript -Source $publish -DestinationRoot $externalRoot -NoAutoStart
+
+            foreach ($preserved in @(
+              (Join-Path $memoryDirectory "user-memory-sentinel.jsonl"),
+              (Join-Path $adapterDirectory "my-custom-adapter.gguf")
+            )) {
+              if (-not (Test-Path $preserved)) { throw "Upgrade deleted persistent user data: $preserved" }
+            }
+            foreach ($obsolete in @(
+              (Join-Path $modelDir "Qwen3-VL-2B-Instruct-Q8_0.gguf"),
+              (Join-Path $modelDir "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf")
+            )) {
+              if (Test-Path $obsolete) { throw "Upgrade did not remove obsolete model data: $obsolete" }
+            }
+            foreach ($model in $installedModels) {
+              $path = Join-Path $modelDir $model.Name
+              $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($hash -ne $model.Sha256) { throw "Upgrade changed bundled model checksum: $($model.Name)" }
+            }
+
+            & (Join-Path $externalRoot "Uninstall-Mozg.ps1")
+
+            if (Test-Path $externalRoot) { throw "Uninstaller left files on the external target." }
+            Write-Host "External-drive install/uninstall smoke test passed; all app/data files were removed from the test drive."
+          }
+          finally {
+            if (Test-Path $testRoot) { Remove-Item $testRoot -Recurse -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Smoke test single-file setup EXE installation and upgrade
+        shell: pwsh
+        run: |
+          $setupExe = Join-Path $PWD "artifacts/Mozg-Setup.exe"
+          $coreZip = Join-Path $PWD "artifacts/Mozg-core-win-x64.zip"
+          $models = Join-Path $PWD "artifacts/release-models"
+          foreach ($required in @($setupExe, $coreZip,
+            (Join-Path $models "Qwen3VL-2B-Instruct-Q4_K_M.gguf"),
+            (Join-Path $models "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"),
+            (Join-Path $models "ggml-base.bin"))) {
+            if (-not (Test-Path $required)) { throw "Setup self-test input missing: $required" }
+          }
+
+          $testRoot = Join-Path $env:RUNNER_TEMP "MozgSetupSmoke"
+          $installRoot = Join-Path $testRoot "External/Mozg"
+          try {
+            New-Item -ItemType Directory -Force -Path (Split-Path $installRoot) | Out-Null
+            $selfTestArguments = '--self-test "{0}" "{1}" "{2}"' -f $coreZip, $models, $installRoot
+            $selfTest = Start-Process -FilePath $setupExe -ArgumentList $selfTestArguments -PassThru -Wait -WindowStyle Hidden
+            if ($selfTest.ExitCode -ne 0) {
+              $diagnostic = Join-Path (Split-Path $installRoot -Parent) ".Mozg.Setup.selftest.log"
+              if (Test-Path $diagnostic) { Get-Content $diagnostic -Raw | Write-Host }
+              throw "Mozg Setup first-install self-test failed with exit code $($selfTest.ExitCode)"
+            }
+
+            foreach ($required in @(
+              (Join-Path $installRoot "Mozg.exe"),
+              (Join-Path $installRoot ".mozg-portable"),
+              (Join-Path $installRoot "Start-Mozg.cmd"),
+              (Join-Path $installRoot "Remove-Mozg.cmd"),
+              (Join-Path $installRoot "Uninstall-Mozg.ps1"),
+              (Join-Path $installRoot "Data/Models/Qwen3VL-2B-Instruct-Q4_K_M.gguf"),
+              (Join-Path $installRoot "Data/Models/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"),
+              (Join-Path $installRoot "Data/Models/ggml-base.bin"),
+              (Join-Path $installRoot "Data/Adapters/README.txt")
+            )) {
+              if (-not (Test-Path $required)) { throw "Setup EXE did not install required file: $required" }
+            }
+
+            $memoryDirectory = Join-Path $installRoot "Data/Memory"
+            $adapterDirectory = Join-Path $installRoot "Data/Adapters"
+            $modelDirectory = Join-Path $installRoot "Data/Models"
+            New-Item -ItemType Directory -Force -Path $memoryDirectory, $adapterDirectory | Out-Null
+            Set-Content -Path (Join-Path $memoryDirectory "setup-memory-sentinel.jsonl") -Value '{"kind":"user","content":"preserve memory"}'
+            Set-Content -Path (Join-Path $adapterDirectory "setup-user-adapter.gguf") -Value "user adapter"
+            Set-Content -Path (Join-Path $modelDirectory "Qwen3-VL-2B-Instruct-Q8_0.gguf") -Value "obsolete model"
+            Set-Content -Path (Join-Path $modelDirectory "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf") -Value "obsolete projector"
+
+            $selfTest = Start-Process -FilePath $setupExe -ArgumentList $selfTestArguments -PassThru -Wait -WindowStyle Hidden
+            if ($selfTest.ExitCode -ne 0) {
+              $diagnostic = Join-Path (Split-Path $installRoot -Parent) ".Mozg.Setup.selftest.log"
+              if (Test-Path $diagnostic) { Get-Content $diagnostic -Raw | Write-Host }
+              throw "Mozg Setup upgrade self-test failed with exit code $($selfTest.ExitCode)"
+            }
+
+            foreach ($preserved in @(
+              (Join-Path $memoryDirectory "setup-memory-sentinel.jsonl"),
+              (Join-Path $adapterDirectory "setup-user-adapter.gguf")
+            )) {
+              if (-not (Test-Path $preserved)) { throw "Setup upgrade deleted user data: $preserved" }
+            }
+            foreach ($obsolete in @(
+              (Join-Path $modelDirectory "Qwen3-VL-2B-Instruct-Q8_0.gguf"),
+              (Join-Path $modelDirectory "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf")
+            )) {
+              if (Test-Path $obsolete) { throw "Setup upgrade did not remove obsolete model: $obsolete" }
+            }
+
+            $modelsToVerify = @(
+              @{ Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"; Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae" },
+              @{ Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"; Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82" },
+              @{ Name = "ggml-base.bin"; Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe" }
+            )
+            foreach ($model in $modelsToVerify) {
+              $path = Join-Path $modelDirectory $model.Name
+              $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($hash -ne $model.Sha256) { throw "Setup installed model SHA-256 mismatch: $($model.Name)" }
+            }
+
+            & (Join-Path $installRoot "Uninstall-Mozg.ps1")
+            if (Test-Path $installRoot) { throw "Setup EXE uninstall left files on the test drive." }
+            Write-Host "Single-file setup first-install, upgrade preservation, checksum and uninstall tests passed."
+          }
+          finally {
+            if (Test-Path $testRoot) { Remove-Item $testRoot -Recurse -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Verify single-file installer and payload assets
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $setupExe = Join-Path $PWD "artifacts/Mozg-Setup.exe"
+          $coreZip = Join-Path $PWD "artifacts/Mozg-core-win-x64.zip"
+          $modelDirectory = Join-Path $PWD "artifacts/release-models"
+          foreach ($required in @(
+            $setupExe, $coreZip,
+            (Join-Path $modelDirectory "Qwen3VL-2B-Instruct-Q4_K_M.gguf"),
+            (Join-Path $modelDirectory "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"),
+            (Join-Path $modelDirectory "ggml-base.bin")
+          )) {
+            if (-not (Test-Path $required)) { throw "Release asset is missing: $required" }
+          }
+
+          $setupBytes = (Get-Item $setupExe).Length
+          $coreBytes = (Get-Item $coreZip).Length
+          if ($setupBytes -gt 2000000000 -or $coreBytes -gt 2000000000) {
+            throw "A setup/core asset exceeds the per-file GitHub Release limit."
+          }
+
+          $assets = @(
+            @{ Name = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"; Size = 1107409952; Sha256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae" },
+            @{ Name = "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"; Size = 445053216; Sha256 = "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82" },
+            @{ Name = "ggml-base.bin"; Size = 147951465; Sha256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe" }
+          )
+          $modelsBytes = 0L
+          foreach ($asset in $assets) {
+            $path = Join-Path $modelDirectory $asset.Name
+            $info = Get-Item $path
+            if ($info.Length -ne $asset.Size) { throw "Release model size mismatch: $($asset.Name)" }
+            $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -ne $asset.Sha256) { throw "Release model SHA-256 mismatch: $($asset.Name)" }
+            $modelsBytes += $info.Length
+          }
+
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($coreZip)
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName })
+            foreach ($required in @(
+              "Mozg.exe", "Uninstall-Mozg.ps1",
+              "LlamaRuntime/llama-server.exe", "SpeechRuntime/whisper-cli.exe",
+              "CameraRuntime/MozgCamera.dll", "Licenses/README.md",
+              "Data/Adapters/README.txt"
+            )) {
+              if ($names -notcontains $required) { throw "Core archive is missing required file: $required" }
+            }
+            if ($names -match "(?i)^Data/Models/") {
+              throw "Core archive contains model weights; these must be separate release assets."
+            }
+            $corePayloadBytes = [long](($archive.Entries | Measure-Object -Property Length -Sum).Sum)
+          }
+          finally { $archive.Dispose() }
+
+          $installedBytes = $corePayloadBytes + $modelsBytes
+          if ($installedBytes -gt 5000000000) { throw "Installed Mozg payload exceeds the 5 GB budget: $installedBytes bytes" }
+          if ($coreBytes -gt 500000000) { throw "Core ZIP exceeds the setup staging reserve: $coreBytes bytes" }
+
+          Write-Host "Setup EXE: $setupBytes bytes"
+          Write-Host "Core ZIP: $coreBytes bytes; uncompressed core: $corePayloadBytes bytes"
+          Write-Host "Separate model assets: $modelsBytes bytes"
+          Write-Host "Installed payload total: $installedBytes bytes"
+          Write-Host "Single setup + separately downloaded payload validation passed."
+
+      - name: Publish supporting payload assets for Mozg-Setup
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/continuous-screen-vision-25fps-v6')
+        uses: softprops/action-gh-release@v3
         with:
-          name: Mozg-win-x64
-          path: artifacts/Mozg-win-x64.zip
-          if-no-files-found: error
-          retention-days: 14
+          tag_name: mozg-payload-v0.1.0
+          target_commitish: ${{ github.sha }}
+          name: "Mozg setup payload (downloaded automatically)"
+          body: |
+            Supporting files consumed automatically by Mozg-Setup.exe.
+            Users should download only Mozg-Setup.exe from the Mozg installer release.
+            The core package and model files are verified by the installer before use.
+          files: |
+            artifacts/Mozg-core-win-x64.zip
+            artifacts/release-models/Qwen3VL-2B-Instruct-Q4_K_M.gguf
+            artifacts/release-models/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf
+            artifacts/release-models/ggml-base.bin
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish one-file Mozg Setup release
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/continuous-screen-vision-25fps-v6')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.release_tag || 'mozg-offline-v0.1.0' }}
+          target_commitish: ${{ github.sha }}
+          name: "Mozg — установщик Windows x64"
+          body: |
+            Download only **Mozg-Setup.exe**.
+            Run it, select a drive/folder, and it creates the Mozg folder, downloads the application core and verified models,
+            and creates Start-Mozg.cmd and Remove-Mozg.cmd.
+            No ZIP extraction or manual model downloads are required. The installed folder is kept below 5 GB.
+          files: artifacts/Mozg-Setup.exe
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Remove legacy full ZIP from the public installer release
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/continuous-screen-vision-25fps-v6')
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $headers = @{
+            Authorization = "Bearer $env:GITHUB_TOKEN"
+            Accept = "application/vnd.github+json"
+            "X-GitHub-Api-Version" = "2022-11-28"
+          }
+          $api = "https://api.github.com/repos/$env:GITHUB_REPOSITORY"
+          $tag = "${{ inputs.release_tag || 'mozg-offline-v0.1.0' }}"
+          $release = Invoke-RestMethod -Method Get -Uri "$api/releases/tags/$tag" -Headers $headers
+          foreach ($asset in @($release.assets | Where-Object { $_.name -eq "Mozg-win-x64.zip" })) {
+            Invoke-RestMethod -Method Delete -Uri "$api/releases/assets/$($asset.id)" -Headers $headers | Out-Null
+            Write-Host "Removed old ZIP asset $($asset.name)."
+          }
+          $verified = Invoke-RestMethod -Method Get -Uri "$api/releases/tags/$tag" -Headers $headers
+          $assetNames = @($verified.assets | ForEach-Object { $_.name })
+          if ($assetNames.Count -ne 1 -or $assetNames[0] -ne "Mozg-Setup.exe") {
+            throw "The public installer release must contain only Mozg-Setup.exe. Found: $($assetNames -join ', ')"
+          }
+          Write-Host "The public installer release contains exactly one file: Mozg-Setup.exe."

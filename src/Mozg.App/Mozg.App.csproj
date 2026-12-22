@@ -8,6 +8,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- This is a WPF application; WinForms is used only for screen/device interop.
+         Keep DPI awareness in the application manifest so WPF and GDI capture use
+         the same per-monitor coordinate space. WFO0003 assumes WinForms startup. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <AssemblyName>Mozg</AssemblyName>
     <RootNamespace>Mozg</RootNamespace>
     <Version>0.1.0</Version>

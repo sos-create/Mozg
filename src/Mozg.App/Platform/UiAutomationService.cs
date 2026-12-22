@@ -55,6 +55,149 @@ public sealed class UiAutomationService
         return results;
     }
 
+
+
+    // Desktop shortcut names are exposed by Explorer's desktop ListView. Keep this
+    // separate from the general UI tree so ordinary windows cannot crowd them out.
+    public IReadOnlyList<UiElementInfo> GetDesktopIcons(int maximum = 80)
+    {
+        var icons = new List<UiElementInfo>();
+        try
+        {
+            var topLevel = AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition);
+            foreach (AutomationElement window in topLevel)
+            {
+                if (icons.Count >= maximum) break;
+                string className;
+                try { className = window.Current.ClassName ?? ""; }
+                catch (ElementNotAvailableException) { continue; }
+
+                if (!className.Equals("Progman", StringComparison.OrdinalIgnoreCase) &&
+                    !className.Equals("WorkerW", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var listItems = window.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+                foreach (AutomationElement item in listItems)
+                {
+                    if (icons.Count >= maximum) break;
+                    try
+                    {
+                        var info = item.Current;
+                        var bounds = info.BoundingRectangle;
+                        if (info.IsOffscreen || string.IsNullOrWhiteSpace(info.Name) ||
+                            bounds.IsEmpty || bounds.Width < 8 || bounds.Height < 8)
+                            continue;
+
+                        icons.Add(new UiElementInfo(
+                            info.Name, "DesktopIcon", info.AutomationId ?? "",
+                            bounds.X, bounds.Y, bounds.Width, bounds.Height));
+                    }
+                    catch (ElementNotAvailableException) { }
+                    catch (InvalidOperationException) { }
+                }
+            }
+        }
+        catch (ElementNotAvailableException) { }
+        catch (InvalidOperationException) { }
+        catch (UnauthorizedAccessException) { }
+
+        return icons;
+    }
+
+    private static string? FindSensitiveContext(AutomationElement element)
+    {
+        string[] sensitiveWords =
+        [
+            "отправить", "отправка", "send", "publish", "опубликовать", "публикация",
+            "купить", "покупка", "buy", "purchase", "checkout", "оплатить", "оплата",
+            "pay", "payment", "transfer", "перевести деньги", "перевод средств"
+        ];
+
+        var current = element;
+        for (var depth = 0; current is not null && depth < 6; depth++)
+        {
+            try
+            {
+                var name = current.Current.Name ?? "";
+                foreach (var word in sensitiveWords)
+                {
+                    if (name.Contains(word, StringComparison.OrdinalIgnoreCase))
+                        return name;
+                }
+
+                current = TreeWalker.ControlViewWalker.GetParent(current);
+            }
+            catch (ElementNotAvailableException)
+            {
+                break;
+            }
+            catch (InvalidOperationException)
+            {
+                break;
+            }
+        }
+
+        return null;
+    }
+
+    public bool IsSensitiveElementAtPoint(int x, int y, out string context)
+    {
+        context = "";
+        try
+        {
+            var element = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+            var sensitive = FindSensitiveContext(element);
+            if (string.IsNullOrWhiteSpace(sensitive))
+                return false;
+
+            context = sensitive;
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    public bool IsFocusedElementSensitive(out string context)
+    {
+        context = "";
+        try
+        {
+            var element = AutomationElement.FocusedElement;
+            if (element is null)
+                return false;
+
+            var sensitive = FindSensitiveContext(element);
+            if (string.IsNullOrWhiteSpace(sensitive))
+                return false;
+
+            context = sensitive;
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    public bool IsFocusedPasswordField(out string name)
+    {
+        name = "";
+        try
+        {
+            var element = AutomationElement.FocusedElement;
+            if (element is null || !element.Current.IsPassword)
+                return false;
+
+            name = element.Current.Name ?? "поле пароля";
+            return true;
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
     public bool TryInvokeByName(string name, DesktopInputService input, out string message)
     {
         message = "";
@@ -74,6 +217,7 @@ public sealed class UiAutomationService
                 message = $"Элемент «{name}» не найден через Windows UI Automation.";
                 return false;
             }
+
             if (!element.Current.IsEnabled)
             {
                 message = $"Элемент «{name}» найден, но отключён.";

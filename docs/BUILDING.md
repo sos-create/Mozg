@@ -1,4 +1,76 @@
-# Build validation
+# Сборка Mozg и установщика
 
-The Windows CI workflow compiles the WPF desktop application and publishes a self-contained win-x64 artifact. The published executable includes the .NET Desktop runtime; no separate runtime installation is required on the target PC.
+## Состав проекта
 
+- `.NET 10` WPF — приложение Mozg, self-contained Windows x64.
+- `.NET 10` WinForms — однофайловый bootstrap-установщик `Mozg-Setup.exe`.
+- llama.cpp b13504 — официальный CPU-only Windows x64 runtime, проверяемый по SHA-256.
+- whisper.cpp v1.9.6 — локальное распознавание речи, собирается из исходников.
+- `MozgCamera.dll` — собственный Windows Media Foundation / WIC модуль.
+- Qwen3-VL-2B-Instruct Q4_K_M, vision projector Q8_0 и Whisper Base — три отдельных модельных файла.
+
+## Что скачивает пользователь
+
+Публичный релиз содержит **только один файл — `Mozg-Setup.exe`**. После запуска приложение предлагает выбрать диск и папку, например `E:\Mozg`, затем выполняет все действия автоматически:
+
+1. скачивает небольшой `Mozg-core-win-x64.zip` с приложением и нативными движками;
+2. распаковывает его прямо в выбранную папку, не трогая пользовательский каталог `Data`;
+3. загружает три модельных файла отдельно непосредственно в `Data/Models`;
+4. проверяет размер и SHA-256 каждого файла; скачивание сначала выполняется в `.part`, затем атомарно переименовывается после проверки;
+5. создаёт `.mozg-portable`, `Start-Mozg.cmd` и `Remove-Mozg.cmd`.
+
+Ядро загружается во временный файл на выбранном диске и удаляется сразу после распаковки. Большие модели никогда не упаковываются в общий ZIP, поэтому установщику не нужно одновременно хранить полный архив и распакованную копию. При повторном запуске установщика действительные модели повторно не загружаются. Повреждённые или неполные модели заменяются; пользовательская память, настройки, задачи и собственные LoRA-файлы сохраняются.
+
+Supporting-assets публикуются в отдельный prerelease `mozg-payload-v0.1.0`, который использует установщик. Пользователю не нужно открывать этот релиз или вручную скачивать из него файлы. Публичный релиз `mozg-offline-v0.1.0` содержит только EXE.
+
+## Локальная сборка
+
+Требования Windows x64:
+- .NET 10 SDK;
+- Visual Studio Build Tools с компонентом Desktop development with C++;
+- CMake 3.22+;
+- Git и PowerShell 7.
+
+После подготовки нативных runtime и модельных файлов:
+
+    dotnet build src/Mozg.App/Mozg.App.csproj -c Release
+    ./scripts/publish.ps1 -Runtime win-x64
+    dotnet publish src/Mozg.Setup/Mozg.Setup.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/setup
+
+`scripts/publish.ps1`:
+- собирает приложение в `artifacts/publish`;
+- включает три проверенных модели в локальный publish-output, чтобы старый интеграционный тест ручного PowerShell-установщика продолжал проверять полный комплект;
+- собирает `artifacts/Mozg-core-win-x64.zip`, исключая `Data/Models`;
+- копирует три отдельные модели в `artifacts/release-models`;
+- проверяет SHA-256 каждой модели и обязательные файлы ядра.
+
+Workflow копирует однофайловый EXE в `artifacts/Mozg-Setup.exe`.
+
+## Тесты GitHub Actions
+
+CI выполняет:
+1. сборку llama.cpp CPU runtime, Whisper и camera DLL;
+2. проверку SHA-256 pinned Qwen3-VL, vision projector и Whisper Base;
+3. настоящую транскрипцию тестовой WAV-записи через Whisper;
+4. текстовый и двухизображённый inference smoke-test Qwen3-VL;
+5. сборку Mozg и self-contained setup EXE;
+6. проверку запуска setup EXE в специальном self-test режиме на локально staged assets;
+7. установку, повторное обновление с сохранением памяти и пользовательского адаптера, проверку SHA-256 и деинсталляцию;
+8. проверку, что core ZIP не содержит тяжёлых моделей, а модели опубликованы отдельными файлами;
+9. публикацию payload assets в служебный релиз и одного EXE в публичный релиз;
+10. удаление старого `Mozg-win-x64.zip` из публичного релиза и проверку, что там остался ровно `Mozg-Setup.exe`.
+
+Self-test режим `Mozg-Setup.exe --self-test <core.zip> <models-dir> <install-dir>` используется только CI для проверки общей логики распаковки, размещения моделей и сохранения данных. Обычный пользователь запускает установщик без аргументов.
+
+CI использует подготовленный тестовый WAV-файл; он не проверяет физический микрофон на реальном Windows-ПК. Доступ к микрофону и качество звука нужно проверить на устройстве пользователя.
+
+## Установка и удаление
+
+Пользователь скачивает `Mozg-Setup.exe`, выбирает доступный несистемный диск/папку и ждёт окончания загрузки. Установщик не требует запуска от администратора, не добавляет автозапуск Windows и не запускает Mozg автоматически.
+
+После установки:
+- `Start-Mozg.cmd` запускает приложение;
+- `Remove-Mozg.cmd` запускает `Uninstall-Mozg.ps1`;
+- всё содержимое приложения и изменяемые данные находятся в одной папке на выбранном накопителе.
+
+При обновлении корректные модели пропускаются, каталоги Memory, Settings, Tasks и пользовательские файлы в Adapters сохраняются.
