@@ -22,6 +22,14 @@ internal static class Program
             }
             catch (Exception ex)
             {
+                try
+                {
+                    var installRoot = args.Length >= 4 ? Path.GetFullPath(args[3]) : AppContext.BaseDirectory;
+                    var parent = Path.GetDirectoryName(installRoot) ?? Path.GetTempPath();
+                    Directory.CreateDirectory(parent);
+                    File.WriteAllText(Path.Combine(parent, ".Mozg.Setup.selftest.log"), ex.ToString());
+                }
+                catch { }
                 Console.Error.WriteLine(ex);
                 return 1;
             }
