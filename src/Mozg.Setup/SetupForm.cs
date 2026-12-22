@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
 
 namespace Mozg.Setup;
 
@@ -172,7 +175,7 @@ internal sealed class SetupForm : Form
             Text = "Mozg не запускается автоматически. После установки открой Start-Mozg.cmd.",
             AutoSize = true,
             ForeColor = Color.FromArgb(145, 158, 177),
-            Location = new Point(31, 373)
+            Location = new Point(31, 376)
         };
         Controls.Add(footer);
     }
@@ -392,7 +395,9 @@ internal sealed class SetupForm : Form
         if (update.TotalBytes is > 0)
         {
             var fraction = Math.Clamp((double)update.BytesRead / update.TotalBytes.Value, 0, 1);
-            var overall = (update.StageIndex + fraction) / 4d;
+            double[] stageWeights = [0.10, 0.60, 0.25, 0.05];
+            var completedWeight = stageWeights.Take(update.StageIndex).Sum();
+            var overall = completedWeight + fraction * stageWeights[update.StageIndex];
             _progressBar.Value = Math.Clamp((int)Math.Round(overall * 100), 0, 100);
             _statusLabel.Text = $"{update.Status}  {FormatBytes(update.BytesRead)} / {FormatBytes(update.TotalBytes.Value)}";
         }
