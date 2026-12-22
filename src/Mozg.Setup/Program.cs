@@ -392,8 +392,8 @@ internal sealed class InstallerEngine
 
         File.WriteAllText(Path.Combine(root, ".mozg-portable"), string.Empty);
 
-        var startScript = string.Join("\r\n",
-        [
+        var startScript = string.Join("\r\n", new[]
+        {
             "@echo off",
             "set \"MOZG_HOME=%~dp0Data\"",
             "set \"DOTNET_BUNDLE_EXTRACT_BASE_DIR=%~dp0Data\\RuntimeCache\"",
@@ -403,16 +403,16 @@ internal sealed class InstallerEngine
             "if not exist \"%~dp0Data\\Temp\" mkdir \"%~dp0Data\\Temp\"",
             "start \"\" \"%~dp0Mozg.exe\"",
             string.Empty
-        ]);
+        });
         File.WriteAllText(Path.Combine(root, "Start-Mozg.cmd"), startScript, Encoding.ASCII);
 
-        var removeScript = string.Join("\r\n",
-        [
+        var removeScript = string.Join("\r\n", new[]
+        {
             "@echo off",
             "cd /d \"%TEMP%\"",
             "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%~dp0Uninstall-Mozg.ps1\"",
             string.Empty
-        ]);
+        });
         File.WriteAllText(Path.Combine(root, "Remove-Mozg.cmd"), removeScript, Encoding.ASCII);
 
         string[] obsoleteFiles =
