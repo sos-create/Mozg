@@ -112,6 +112,11 @@ $robocopyArgs = @(
 if ($LASTEXITCODE -ge 8) { throw "Failed to stage the core installer payload (robocopy exit code $LASTEXITCODE)." }
 $global:LASTEXITCODE = 0
 
+# The old PowerShell installer expected the models to be bundled beside it.
+# The user-facing path is now Mozg-Setup.exe, so do not ship this obsolete entry point.
+$legacyInstallScript = Join-Path $coreStage "Install-Mozg.ps1"
+if (Test-Path $legacyInstallScript) { Remove-Item $legacyInstallScript -Force }
+
 Compress-Archive -Path (Join-Path $coreStage "*") -DestinationPath $coreZip -CompressionLevel Optimal -Force
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [System.IO.Compression.ZipFile]::OpenRead($coreZip)
