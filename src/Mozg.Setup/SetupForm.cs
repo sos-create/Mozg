@@ -60,7 +60,7 @@ internal sealed class SetupForm : Form
     {
         AutoSize = false,
         Width = 600,
-        Height = 42,
+        Height = 32,
         Text = "Выбери накопитель и нажми «Установить Mozg»."
     };
 
@@ -76,6 +76,7 @@ internal sealed class SetupForm : Form
     private CancellationTokenSource? _installCancellation;
     private string? _installedPath;
     private bool _allowClose;
+    private bool _closeWhenCancelled;
 
     public SetupForm()
     {
@@ -253,11 +254,12 @@ internal sealed class SetupForm : Form
         };
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
-            _folderBox.Text = Path.Combine(dialog.SelectedPath, "Mozg");
-            var root = Path.GetPathRoot(_folderBox.Text);
+            var selectedFolder = Path.Combine(dialog.SelectedPath, "Mozg");
+            var root = Path.GetPathRoot(selectedFolder);
             var index = _drives.FindIndex(item => string.Equals(
                 item.Drive.RootDirectory.FullName, root, StringComparison.OrdinalIgnoreCase));
             if (index >= 0) _driveBox.SelectedIndex = index;
+            _folderBox.Text = selectedFolder;
             UpdateSpaceLabel();
         }
     }
@@ -349,6 +351,13 @@ internal sealed class SetupForm : Form
             _installCancellation.Dispose();
             _installCancellation = null;
             SetBusy(false);
+            if (!string.IsNullOrWhiteSpace(_installedPath))
+                _installButton.Enabled = false;
+            if (_closeWhenCancelled)
+            {
+                _allowClose = true;
+                Close();
+            }
         }
     }
 
@@ -410,10 +419,11 @@ internal sealed class SetupForm : Form
 
     private void HandleFormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (_installCancellation is null) return;
+        if (_allowClose || _installCancellation is null) return;
         if (MessageBox.Show(this, "Отменить установку и закрыть программу?", "Установка Mozg",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
         {
+            _closeWhenCancelled = true;
             _installCancellation.Cancel();
         }
         e.Cancel = true;
